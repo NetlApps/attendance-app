@@ -2811,6 +2811,19 @@ a {
   white-space: nowrap;
 }
 
+.report-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.report-compact-actions .btn {
+  flex: 1 1 170px;
+  min-height: 44px;
+  font-size: 13px;
+}
+
 @media (max-width: 639px) {
   .report-table-compact .report-total-col {
     display: none;
@@ -5192,51 +5205,80 @@ button.report-cell:active {
   }
 }
 
-/* ---------- Переходы между экранами ---------- */
+/* ---------- Переходы между экранами: круг из точки нажатия ---------- */
 
 ::view-transition-old(root),
 ::view-transition-new(root) {
   transform-origin: var(--vt-x, 50%) var(--vt-y, 50%);
-  will-change: transform, opacity;
+  will-change: clip-path, transform, opacity;
 }
 
+/*
+ * Вперёд: новый экран раскрывается кругом от пальца, старый остаётся
+ * под ним и едва отходит назад. Назад: старый экран закрывается к точке,
+ * открывая предыдущий — получается обратная круговая шторка.
+ */
 ::view-transition-old(root) {
   z-index: 0;
-  animation: vt-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: vt-out-forward 300ms cubic-bezier(0.4, 0, 0.6, 1) both;
 }
 
 ::view-transition-new(root) {
   z-index: 1;
-  animation: vt-in 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: vt-in-forward 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 :root[data-vt-direction='back']::view-transition-old(root) {
-  animation-duration: 220ms;
+  z-index: 2;
+  animation: vt-out-back 360ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 :root[data-vt-direction='back']::view-transition-new(root) {
-  animation-duration: 320ms;
+  z-index: 1;
+  animation: vt-in-back 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes vt-in {
+@keyframes vt-in-forward {
   from {
-    opacity: 0;
-    transform: scale(var(--vt-in-scale, 0.82));
+    opacity: 1;
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+  to {
+    opacity: 1;
+    clip-path: circle(var(--vt-radius, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+}
+
+@keyframes vt-out-forward {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.92;
+    transform: scale(1.008);
+  }
+}
+
+@keyframes vt-out-back {
+  from {
+    opacity: 1;
+    clip-path: circle(var(--vt-radius, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+  to {
+    opacity: 0.96;
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+}
+
+@keyframes vt-in-back {
+  from {
+    opacity: 1;
+    transform: scale(1.012);
   }
   to {
     opacity: 1;
     transform: scale(1);
-  }
-}
-
-@keyframes vt-out {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(var(--vt-out-scale, 0.97));
   }
 }
 
@@ -5394,6 +5436,35 @@ button.report-cell:active {
   }
 
   .report-detail-row {
+    display: none !important;
+  }
+
+  /* В печати компактной ведомости итоговые столбцы нужны всегда,
+     даже если печать открыта с узкого экрана. */
+  .report-table-compact .report-total-col {
+    display: table-cell !important;
+    min-width: 0;
+    padding: 0.5px 1px;
+    font-size: 6.8px;
+  }
+
+  .report-table-compact .report-compact-col {
+    min-width: 0;
+    padding: 0.5px 1px;
+  }
+
+  .report-table-compact .report-compact-sequence {
+    min-height: 0;
+    padding: 0;
+    font-size: 8px;
+  }
+
+  .report-table-compact .report-name-col {
+    width: 118px;
+    min-width: 0;
+  }
+
+  .report-compact-summary {
     display: none !important;
   }
 

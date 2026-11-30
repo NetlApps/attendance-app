@@ -24,6 +24,13 @@ import {
 } from '../utils';
 import { buildReportCsv, reportFileName } from '../reportCsv';
 import { buildReportHtml, reportHtmlFileName } from '../reportHtml';
+import {
+  buildCompactDays,
+  buildCompactParts,
+  buildCompactReportHtml,
+  compactDayLabel,
+  reportCompactHtmlFileName,
+} from '../reportCompact';
 import { AttendanceEditModal } from '../components/AttendanceEditModal';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
@@ -58,74 +65,6 @@ interface ReportRow {
 interface EditingCell {
   student: Student;
   record: Attendance;
-}
-
-interface ReportDay {
-  date: string;
-  pairs: number[];
-}
-
-interface CompactPart {
-  symbol: string;
-  status: Status | null;
-}
-
-/** Обозначения для компактного вида: один символ на пару. */
-const COMPACT_SYMBOLS: Record<Status, string> = {
-  present: '+',
-  absent: '-',
-  sick: 'Б',
-  excused: 'У',
-  late: 'О',
-};
-
-function buildCompactParts(
-  day: ReportDay,
-  records: Map<string, Attendance>,
-  studentId: string,
-): CompactPart[] {
-  const parts = day.pairs.map((pairNumber) => {
-    const record = records.get(`${studentId}|${day.date}|${pairNumber}`);
-    return record
-      ? { symbol: COMPACT_SYMBOLS[record.status], status: record.status }
-      : { symbol: '—', status: null };
-  });
-
-  const firstStatus = parts[0]?.status ?? null;
-  const allMissing = parts.every((part) => part.status === null);
-  if (allMissing) return [{ symbol: '—', status: null }];
-
-  const allSame =
-    firstStatus !== null && parts.every((part) => part.status === firstStatus);
-  if (allSame) {
-    return [{ symbol: COMPACT_SYMBOLS[firstStatus], status: firstStatus }];
-  }
-  return parts;
-}
-
-function compactDayLabel(day: ReportDay, parts: CompactPart[]): string {
-  const dateLabel = formatDate(day.date);
-  const first = parts[0];
-  if (!first) return dateLabel;
-
-  if (parts.length === 1) {
-    const statusLabel = first.status
-      ? STATUS_META[first.status].label
-      : 'нет отметки';
-    return day.pairs.length > 1
-      ? `${dateLabel}: все пары — ${statusLabel}`
-      : `${dateLabel}: ${statusLabel}`;
-  }
-
-  return `${dateLabel}: ${parts
-    .map((part, index) => {
-      const pairLabel = slotShortName(day.pairs[index]);
-      const statusLabel = part.status
-        ? STATUS_META[part.status].label
-        : 'нет отметки';
-      return `${pairLabel} — ${statusLabel}`;
-    })
-    .join(', ')}`;
 }
 
 export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
@@ -198,18 +137,7 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
     return result;
   }, [monthRecords]);
 
-  const days = useMemo<ReportDay[]>(() => {
-    const map = new Map<string, number[]>();
-    for (const column of columns) {
-      const pairs = map.get(column.date) ?? [];
-      pairs.push(column.pairNumber);
-      map.set(column.date, pairs);
-    }
-    return [...map.entries()].map(([date, pairs]) => ({
-      date,
-      pairs: [...pairs].sort(comparePairNumbers),
-    }));
-  }, [columns]);
+  const days = useMemo(() => buildCompactDays(columns), [columns]);
 
   const recordLookup = useMemo(() => {
     const map = new Map<string, Attendance>();
@@ -336,6 +264,42 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
     }
   };
 
+  const handleShareCompactHtml = async () => {
+    if (!group || monthRecords.length === 0) {
+      notify('За выбранный месяц пока нет данных для отчёта.', 'info');
+      return;
+    }
+    try {
+      const result = await shareTextFile(
+        reportCompactHtmlFileName(group.name, month),
+        buildCompactReportHtml({
+          group,
+          students: data.students,
+          records: monthRecords,
+          month,
+        }),
+        'text/html',
+        `Компактный отчёт за ${monthLabel(month)}`,
+      );
+      if (result === 'downloaded') {
+        notify('HTML-таблица сохранена в «Загрузки».', 'success');
+      }
+    } catch {
+      notify('Не удалось отправить HTML-таблицу. Попробуйте ещё раз.', 'error');
+    }
+  };
+
+  const handlePrintCompact = () => {
+    if (monthRecords.length === 0) {
+      notify('За выбранный месяц пока нет данных для печати.', 'info');
+      return;
+    }
+    window.setTimeout(() => {
+      if (window.AndroidApp?.printPage) window.AndroidApp.printPage();
+      else window.print();
+    }, 120);
+  };
+
   if (!group) {
     return (
       <div className="screen">
@@ -444,8 +408,9 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
           </button>
         </div>
         <p className="field-hint">
-          «Красивый отчёт» — HTML с карточками студентов. CSV — для Excel. Печать — в
-          настройках, раздел «Дополнительно».
+          «Красивый отчёт» — HTML с карточками студентов. CSV — для Excel. Печать
+          подробной ведомости — в настройках, раздел «Дополнительно»; в компактном
+          виде печать и HTML — кнопками под таблицей.
         </p>
       </section>
 
@@ -681,6 +646,27 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
             </table>
           </div>
 
+          {compactView && (
+            <div className="report-compact-actions no-print">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handlePrintCompact}
+              >
+                <Icon name="print" />
+                Печать таблицы
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleShareCompactHtml}
+              >
+                <Icon name="share" />
+                Отправить HTML
+              </button>
+            </div>
+          )}
+
           {compactView ? (
             <div className="report-legend report-compact-legend">
               <span>
@@ -719,7 +705,7 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
 
           <p className="field-hint no-print">
             {compactView
-              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал.'
+              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. Кнопки под таблицей печатают или отправляют только эту таблицу.'
               : 'Нажмите на ФИО, чтобы развернуть итоги и пропуски студента; «Все отметки» в раскрытой строке — полный список; на «Пропусков» — пропуски всей группы.'}
           </p>
         </>

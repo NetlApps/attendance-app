@@ -1,7 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react';
 import { ABSENCE_STATUSES, CLASS_HOUR_PAIR_NUMBER, STATUS_META, THEMES, WEEKDAYS } from '../constants';
 import type { AbsenceFilter } from '../absenceReport';
 import { useApp } from '../store';
+import { runViewTransition } from '../viewTransition';
 import {
   CLASS_HOUR_DEFAULT_TIMES,
   cloneSchedules,
@@ -266,9 +275,25 @@ export function SettingsScreen() {
     }));
   };
 
-  const handleTheme = (theme: ThemeId) => {
+  const handleTheme = (
+    theme: ThemeId,
+    event?: ReactMouseEvent<HTMLButtonElement>,
+  ) => {
     if (theme === data.settings.theme) return;
-    saveSettings({ ...data.settings, theme });
+    const rect = event?.currentTarget.getBoundingClientRect();
+    const origin = rect
+      ? {
+          x:
+            event && event.clientX > 0
+              ? event.clientX
+              : rect.left + rect.width / 2,
+          y:
+            event && event.clientY > 0
+              ? event.clientY
+              : rect.top + rect.height / 2,
+        }
+      : undefined;
+    runViewTransition(() => saveSettings({ ...data.settings, theme }), { origin });
   };
 
   const handleSaveReminders = async () => {
@@ -876,7 +901,7 @@ export function SettingsScreen() {
                 key={theme.id}
                 type="button"
                 className={`theme-option${active ? ' is-active' : ''}`}
-                onClick={() => handleTheme(theme.id)}
+                onClick={(event) => handleTheme(theme.id, event)}
                 aria-pressed={active}
               >
                 <span

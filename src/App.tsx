@@ -6,8 +6,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
-import { flushSync } from 'react-dom';
 import { useApp } from './store';
+import { runViewTransition } from './viewTransition';
 import { saveNativeBackupNow } from './storage';
 import { runTopBackHandler } from './backHandler';
 import { nextPairNumber, todayISO } from './utils';
@@ -597,54 +597,16 @@ function AppContent() {
   }, []);
 
   /**
-   * Плавный переход в духе UniStore: новый экран проявляется и мягко
-   * вырастает из точки нажатия, старый — слегка уменьшается и растворяется.
+   * Переход «круговая шторка из точки нажатия»: новый экран раскрывается
+   * кругом от пальца, старый мягко отходит назад. Назад — круг закрывается.
    * Если View Transitions недоступны или включено уменьшение движения,
    * экран меняется сразу.
    */
   const runTransition = (update: () => void, direction: 'forward' | 'back' = 'forward') => {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const startViewTransition = (
-      document as Document & {
-        startViewTransition?: (callback: () => void) => { finished: Promise<void> };
-      }
-    ).startViewTransition;
-
-    if (reduceMotion || typeof startViewTransition !== 'function') {
-      update();
-      return;
-    }
-
-    let { x, y } = transitionOrigin.current;
-    if (!transitionOrigin.current.hasPointer) {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement) {
-        const rect = active.getBoundingClientRect();
-        x = rect.left + rect.width / 2;
-        y = rect.top + rect.height / 2;
-      } else {
-        x = window.innerWidth / 2;
-        y = window.innerHeight / 2;
-      }
-    }
-
-    const root = document.documentElement;
-    root.style.setProperty('--vt-x', `${x}px`);
-    root.style.setProperty('--vt-y', `${y}px`);
-    root.style.setProperty('--vt-in-scale', direction === 'back' ? '0.86' : '0.82');
-    root.style.setProperty('--vt-out-scale', direction === 'back' ? '0.92' : '0.97');
-    root.dataset.vtDirection = direction;
-
-    const transition = startViewTransition.call(document, () => {
-      flushSync(update);
-    });
-    transition.finished.finally(() => {
-      root.style.removeProperty('--vt-x');
-      root.style.removeProperty('--vt-y');
-      root.style.removeProperty('--vt-in-scale');
-      root.style.removeProperty('--vt-out-scale');
-      delete root.dataset.vtDirection;
-    });
+    const origin = transitionOrigin.current.hasPointer
+      ? { x: transitionOrigin.current.x, y: transitionOrigin.current.y }
+      : undefined;
+    runViewTransition(update, { origin, direction });
   };
 
   const today = todayISO();
