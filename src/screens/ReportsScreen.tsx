@@ -23,13 +23,12 @@ import {
   weekdayShort,
 } from '../utils';
 import { buildReportCsv, reportFileName } from '../reportCsv';
-import { buildReportHtml, reportHtmlFileName } from '../reportHtml';
+import { reportHtmlFileName } from '../reportHtml';
 import {
   buildCompactDays,
   buildCompactParts,
   buildCompactReportHtml,
   compactDayLabel,
-  reportCompactHtmlFileName,
 } from '../reportCompact';
 import { AttendanceEditModal } from '../components/AttendanceEditModal';
 import { EmptyState } from '../components/EmptyState';
@@ -246,12 +245,11 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
     try {
       const result = await shareTextFile(
         reportHtmlFileName(group.name, month),
-        buildReportHtml({
+        buildCompactReportHtml({
           group,
           students: data.students,
           records: monthRecords,
-          periodLabel: monthLabel(month),
-          periodCaption: 'Месяц',
+          month,
         }),
         'text/html',
         `Отчёт за ${monthLabel(month)}`,
@@ -261,31 +259,6 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
       }
     } catch {
       notify('Не удалось отправить отчёт. Попробуйте ещё раз.', 'error');
-    }
-  };
-
-  const handleShareCompactHtml = async () => {
-    if (!group || monthRecords.length === 0) {
-      notify('За выбранный месяц пока нет данных для отчёта.', 'info');
-      return;
-    }
-    try {
-      const result = await shareTextFile(
-        reportCompactHtmlFileName(group.name, month),
-        buildCompactReportHtml({
-          group,
-          students: data.students,
-          records: monthRecords,
-          month,
-        }),
-        'text/html',
-        `Компактный отчёт за ${monthLabel(month)}`,
-      );
-      if (result === 'downloaded') {
-        notify('HTML-таблица сохранена в «Загрузки».', 'success');
-      }
-    } catch {
-      notify('Не удалось отправить HTML-таблицу. Попробуйте ещё раз.', 'error');
     }
   };
 
@@ -646,16 +619,6 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
               <Icon name="print" />
               Печать / PDF
             </button>
-            {compactView && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleShareCompactHtml}
-              >
-                <Icon name="share" />
-                Отправить HTML
-              </button>
-            )}
           </div>
 
           {compactView ? (
@@ -696,7 +659,7 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
 
           <p className="field-hint no-print">
             {compactView
-              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. «Красивый отчёт», CSV, печать и HTML-таблица — под таблицей. Если получатель видит в HTML код, отправьте PDF из «Печать / PDF» → «Сохранить как PDF».'
+              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. «Красивый отчёт», CSV и «Печать / PDF» — под таблицей. Если получатель видит в HTML код, отправьте PDF из «Печать / PDF» → «Сохранить как PDF».'
               : 'Нажмите на ФИО, чтобы развернуть итоги и пропуски студента; «Все отметки» в раскрытой строке — полный список; на «Пропусков» — пропуски всей группы. «Красивый отчёт», CSV и «Печать / PDF» — сразу под таблицей. PDF открывается на любом устройстве, даже если браузер получателя показывает HTML как текст.'}
           </p>
         </>

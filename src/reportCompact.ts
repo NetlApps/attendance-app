@@ -7,7 +7,6 @@ import {
   formatDateShort,
   monthLabel,
   plural,
-  safeFilePart,
   shortName,
   slotShortName,
   todayISO,
@@ -127,14 +126,6 @@ export interface CompactReportHtmlOptions {
   month: string;
 }
 
-/** Имя HTML-файла с компактной таблицей. */
-export function reportCompactHtmlFileName(
-  groupName: string,
-  month: string,
-): string {
-  return `Посещаемость_компакт_${safeFilePart(groupName)}_${month}.html`;
-}
-
 function compactRowHtml(
   entry: ReportStudentEntry,
   days: CompactDay[],
@@ -191,9 +182,10 @@ function compactRowHtml(
 }
 
 /**
- * Самостоятельный HTML-файл с той же компактной таблицей, что и в отчётах:
- * без карточек студентов и внешних ресурсов. Его можно отправить в мессенджер,
- * открыть в браузере или распечатать.
+ * Самостоятельный HTML-файл с таблицей посещаемости, как на экране отчётов:
+ * студенты по строкам, дни по столбцам, итоги и легенда. Без карточек
+ * студентов и внешних ресурсов — можно отправить в мессенджер, открыть
+ * в браузере или распечатать.
  */
 export function buildCompactReportHtml({
   group,
