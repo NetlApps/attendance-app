@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
 import { ABSENCE_STATUSES, CLASS_HOUR_PAIR_NUMBER, STATUS_META, THEMES, WEEKDAYS } from '../constants';
@@ -275,25 +274,12 @@ export function SettingsScreen() {
     }));
   };
 
-  const handleTheme = (
-    theme: ThemeId,
-    event?: ReactMouseEvent<HTMLButtonElement>,
-  ) => {
+  const handleTheme = (theme: ThemeId) => {
     if (theme === data.settings.theme) return;
-    const rect = event?.currentTarget.getBoundingClientRect();
-    const origin = rect
-      ? {
-          x:
-            event && event.clientX > 0
-              ? event.clientX
-              : rect.left + rect.width / 2,
-          y:
-            event && event.clientY > 0
-              ? event.clientY
-              : rect.top + rect.height / 2,
-        }
-      : undefined;
-    runViewTransition(() => saveSettings({ ...data.settings, theme }), { origin });
+    // В UniStore смена палитры — плавный переход цветов за 460 мс.
+    runViewTransition(() => saveSettings({ ...data.settings, theme }), {
+      direction: 'theme',
+    });
   };
 
   const handleSaveReminders = async () => {
@@ -682,6 +668,26 @@ export function SettingsScreen() {
     }
   };
 
+  const scrollToSection = (id: string) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    const details = target.closest('details');
+    const wasClosed = details instanceof HTMLDetailsElement && !details.open;
+    if (wasClosed) details.open = true;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const scroll = () => {
+      target.scrollIntoView({
+        behavior: reduceMotion ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    };
+    // Раскрытый блок увеличивает высоту страницы не сразу: если прокрутить
+    // в тот же кадр, браузер упрётся в старый предел и раздел останется
+    // ниже экрана. Ждём окончания анимации раскрытия.
+    if (wasClosed && !reduceMotion) window.setTimeout(scroll, 300);
+    else window.requestAnimationFrame(scroll);
+  };
+
   const permissionText =
     permission === 'granted'
       ? 'Уведомления разрешены'
@@ -861,22 +867,16 @@ export function SettingsScreen() {
 
   return (
     <div className={`screen settings-screen${printMode ? ' is-printing-sheet' : ''}`}>
-      <PageHeader title="Настройки" subtitle="Оформление, расписание, напоминания и данные" />
+      <PageHeader title="Настройки" subtitle="Тема, пары, данные и дополнительные функции" />
 
       <nav className="settings-nav no-print" aria-label="Разделы настроек">
         {[
           ['settings-theme', 'Тема'],
-          ['settings-reminders', 'Напоминания'],
-          ['settings-schedule', 'Расписание'],
+          ['settings-pairs', 'Пары'],
           ['settings-backup', 'Данные'],
+          ['settings-advanced', 'Дополнительно'],
         ].map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() =>
-              document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-          >
+          <button key={id} type="button" onClick={() => scrollToSection(id)}>
             {label}
           </button>
         ))}
@@ -901,7 +901,7 @@ export function SettingsScreen() {
                 key={theme.id}
                 type="button"
                 className={`theme-option${active ? ' is-active' : ''}`}
-                onClick={(event) => handleTheme(theme.id, event)}
+                onClick={() => handleTheme(theme.id)}
                 aria-pressed={active}
               >
                 <span
@@ -942,13 +942,34 @@ export function SettingsScreen() {
         </div>
       </section>
 
-      <section className="card" id="settings-reminders">
-        <div className="section-head">
-          <h2>
-            <Icon name="bell" size={20} />
-            Напоминания
-          </h2>
-        </div>
+      <details className="card settings-pairs" id="settings-pairs">
+        <summary className="advanced-head">
+          <span className="advanced-head-main">
+            <span className="advanced-head-icon" aria-hidden="true">
+              <Icon name="clock" size={20} />
+            </span>
+            <span className="advanced-head-text">
+              <strong>Пары и посещаемость</strong>
+              <small>Расписание звонков и напоминания об отметке</small>
+            </span>
+          </span>
+          <span className="advanced-chevron" aria-hidden="true">
+            <Icon name="chevron-down" size={18} />
+          </span>
+        </summary>
+        <div className="advanced-body">
+          <p className="field-hint settings-pairs-intro">
+            Здесь всё, что связано с занятиями: когда напоминать об отметке и во
+            сколько начинаются пары.
+          </p>
+
+          <section className="advanced-block" id="settings-reminders">
+            <div className="section-head">
+              <h2>
+                <Icon name="bell" size={20} />
+                Напоминания
+              </h2>
+            </div>
 
         <label className="switch-row">
           <span>
@@ -1180,13 +1201,13 @@ export function SettingsScreen() {
         </button>
       </section>
 
-      <section className="card" id="settings-schedule">
-        <div className="section-head">
-          <h2>
-            <Icon name="clock" size={20} />
-            Расписание звонков
-          </h2>
-        </div>
+          <section className="advanced-block" id="settings-schedule">
+            <div className="section-head">
+              <h2>
+                <Icon name="clock" size={20} />
+                Расписание звонков
+              </h2>
+            </div>
         <p className="muted">
           Время отличается по дням недели. Выберите день и отредактируйте пары.
         </p>
@@ -1282,11 +1303,60 @@ export function SettingsScreen() {
             добавить в любой день или удалить.
           </span>
         </div>
-        <div className="settings-actions">
-          <button type="button" className="btn btn-primary" onClick={handleSaveSchedule}>
-            Сохранить расписание
-          </button>
+            <div className="settings-actions">
+              <button type="button" className="btn btn-primary" onClick={handleSaveSchedule}>
+                Сохранить расписание
+              </button>
+            </div>
+          </section>
         </div>
+      </details>
+
+      <section className="card" id="settings-backup">
+        <div className="section-head">
+          <h2>
+            <Icon name="download" size={20} />
+            Резервная копия
+          </h2>
+        </div>
+        <p className="muted">
+          {isAndroidApp && hasNativeVault()
+            ? 'Копии хранятся внутри приложения и не появляются в «Загрузках».'
+            : 'Скачайте файл резервной копии или отправьте его на другое устройство.'}
+        </p>
+        <div className="settings-actions backup-actions">
+          <button type="button" className="btn btn-primary" onClick={handleExport}>
+            <Icon name={isAndroidApp && hasNativeVault() ? 'archive' : 'download'} />
+            {isAndroidApp && hasNativeVault() ? 'Сохранить в приложении' : 'Скачать файл'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handleShareBackup()}
+          >
+            <Icon name="share" />
+            Отправить файл
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => importRef.current?.click()}
+          >
+            <Icon name="upload" />
+            Импорт файла
+          </button>
+          <input
+            ref={importRef}
+            type="file"
+            accept="application/json,.json"
+            className="visually-hidden"
+            onChange={(event) => void handleImport(event)}
+          />
+        </div>
+        <p className="field-hint">
+          «Отправить файл» — перенос на другой телефон. Импорт заменит текущие данные;
+          файл группы добавится отдельной группой.
+        </p>
       </section>
 
       <details className="card advanced-settings" id="settings-advanced">
@@ -1297,7 +1367,7 @@ export function SettingsScreen() {
             </span>
             <span className="advanced-head-text">
               <strong>Дополнительно</strong>
-              <small>Обновления, печать и копии внутри приложения</small>
+              <small>Обновления, печать, копии и очистка данных</small>
             </span>
           </span>
           <span className="advanced-chevron" aria-hidden="true">
@@ -1539,73 +1609,30 @@ export function SettingsScreen() {
               </p>
             </section>
           ) : null}
+
+          <section className="advanced-block advanced-danger" id="settings-danger">
+            <div className="section-head">
+              <h2>
+                <Icon name="alert" size={20} />
+                Опасная зона
+              </h2>
+            </div>
+            <p className="muted">
+              Полностью удаляет группы, студентов, историю и настройки из приложения.
+              Автоматические копии на телефоне остаются в разделе «Резервная копия» — из
+              них можно восстановить данные. Сначала сделайте резервную копию.
+            </p>
+            <button
+              type="button"
+              className="btn btn-danger-ghost btn-block"
+              onClick={handleClear}
+            >
+              <Icon name="trash" />
+              Очистить все данные
+            </button>
+          </section>
         </div>
       </details>
-
-      <section className="card" id="settings-backup">
-        <div className="section-head">
-          <h2>
-            <Icon name="download" size={20} />
-            Резервная копия
-          </h2>
-        </div>
-        <p className="muted">
-          {isAndroidApp && hasNativeVault()
-            ? 'Копии хранятся внутри приложения и не появляются в «Загрузках».'
-            : 'Скачайте файл резервной копии или отправьте его на другое устройство.'}
-        </p>
-        <div className="settings-actions backup-actions">
-          <button type="button" className="btn btn-primary" onClick={handleExport}>
-            <Icon name={isAndroidApp && hasNativeVault() ? 'archive' : 'download'} />
-            {isAndroidApp && hasNativeVault() ? 'Сохранить в приложении' : 'Скачать файл'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void handleShareBackup()}
-          >
-            <Icon name="share" />
-            Отправить файл
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => importRef.current?.click()}
-          >
-            <Icon name="upload" />
-            Импорт файла
-          </button>
-          <input
-            ref={importRef}
-            type="file"
-            accept="application/json,.json"
-            className="visually-hidden"
-            onChange={(event) => void handleImport(event)}
-          />
-        </div>
-        <p className="field-hint">
-          «Отправить файл» — перенос на другой телефон. Импорт заменит текущие данные;
-          файл группы добавится отдельной группой.
-        </p>
-      </section>
-
-      <section className="card">
-        <div className="section-head">
-          <h2>
-            <Icon name="alert" size={20} />
-            Опасная зона
-          </h2>
-        </div>
-        <p className="muted">
-          Полностью удаляет группы, студентов, историю и настройки из приложения. Автоматические
-          копии на телефоне остаются в разделе «Резервная копия» — из них можно восстановить
-          данные. Сначала сделайте резервную копию.
-        </p>
-        <button type="button" className="btn btn-danger-ghost btn-block" onClick={handleClear}>
-          <Icon name="trash" />
-          Очистить все данные
-        </button>
-      </section>
 
       <section className="card about-card">
         <div className="about-head">

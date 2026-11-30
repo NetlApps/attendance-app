@@ -567,7 +567,10 @@ public class MainActivity extends Activity {
             send.setType(safeMime);
             send.putExtra(Intent.EXTRA_STREAM, uri);
             send.putExtra(Intent.EXTRA_SUBJECT, safeName);
-            send.setClipData(ClipData.newRawUri(safeName, uri));
+            send.putExtra(Intent.EXTRA_TITLE, safeName);
+            // newUri, а не newRawUri: некоторые приложения читают MIME и имя
+            // только из ClipData. Без типа они могут открыть HTML как текст.
+            send.setClipData(ClipData.newUri(getContentResolver(), safeName, uri));
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
             Intent chooser = Intent.createChooser(send, "Отправить отчёт");

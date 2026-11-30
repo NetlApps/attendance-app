@@ -181,11 +181,15 @@ export function buildReportHtml({
 
   const title = `${group.name} — ${periodLabel}`;
 
-  return `<!doctype html>
+  return `${String.fromCharCode(0xfeff)}<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="format-detection" content="telephone=no, address=no, email=no, date=no">
+<meta name="color-scheme" content="light">
 <title>${escapeHtml(title)}</title>
 <style>
 :root {
@@ -208,7 +212,7 @@ export function buildReportHtml({
   --blue-bg: #dbeafe;
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
   padding: 28px 16px 48px;
@@ -217,6 +221,8 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 15px;
   line-height: 1.45;
+  word-break: break-word;
+  overflow-wrap: break-word;
 }
 .page { max-width: 900px; margin: 0 auto; }
 .report {

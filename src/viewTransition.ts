@@ -5,7 +5,11 @@ export interface ViewTransitionOrigin {
   y: number;
 }
 
-export type ViewTransitionDirection = 'forward' | 'back';
+/**
+ * forward / back повторяют навигацию UniStore, theme — плавную смену
+ * цветов оформления.
+ */
+export type ViewTransitionDirection = 'forward' | 'back' | 'theme';
 
 interface ViewTransitionOptions {
   origin?: ViewTransitionOrigin;
@@ -15,19 +19,6 @@ interface ViewTransitionOptions {
 type StartViewTransition = (
   callback: () => void,
 ) => { finished: Promise<void> };
-
-/** Радиус круга, который накрывает весь экран из точки нажатия. */
-function revealRadius(x: number, y: number): number {
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  const distance = Math.max(
-    Math.hypot(x, y),
-    Math.hypot(width - x, y),
-    Math.hypot(x, height - y),
-    Math.hypot(width - x, height - y),
-  );
-  return Math.ceil(distance) + 24;
-}
 
 function fallbackOrigin(): ViewTransitionOrigin {
   const active = document.activeElement;
@@ -42,10 +33,16 @@ function fallbackOrigin(): ViewTransitionOrigin {
 }
 
 /**
- * Переход «круговая шторка из точки нажатия»: новый экран раскрывается
- * кругом от пальца, старый мягко отходит назад. Для возврата круг, наоборот,
- * закрывается к точке. Если View Transitions недоступны или включено
- * уменьшение движения, обновление применяется сразу.
+ * Переходы как в UniStore:
+ * — вперёд: fade 220 мс + scale 0.82→1 за 340 мс, старый экран
+ *   fade 140 мс + scale 1→0.97 за 220 мс;
+ * — назад: fade 200 мс + scale 0.86→1 за 320 мс, старый экран
+ *   fade 150 мс + scale 1→0.92 за 240 мс;
+ * — тема: плавное перекрытие цветов за 460 мс.
+ *
+ * Точка роста — центр нажатого элемента (как PointOriginState в UniStore).
+ * Если View Transitions недоступны или включено уменьшение движения,
+ * обновление применяется сразу.
  */
 export function runViewTransition(
   update: () => void,
@@ -67,7 +64,6 @@ export function runViewTransition(
   const root = document.documentElement;
   root.style.setProperty('--vt-x', `${point.x}px`);
   root.style.setProperty('--vt-y', `${point.y}px`);
-  root.style.setProperty('--vt-radius', `${revealRadius(point.x, point.y)}px`);
   root.dataset.vtDirection = direction;
 
   const transition = startViewTransition.call(document, () => {
@@ -76,7 +72,6 @@ export function runViewTransition(
   transition.finished.finally(() => {
     root.style.removeProperty('--vt-x');
     root.style.removeProperty('--vt-y');
-    root.style.removeProperty('--vt-radius');
     delete root.dataset.vtDirection;
   });
 }

@@ -259,11 +259,15 @@ export function buildCompactReportHtml({
     'занятий',
   )} · посещаемость ${data.overallPercent} · пропусков: ${data.absences}`;
 
-  return `<!doctype html>
+  return `${String.fromCharCode(0xfeff)}<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="format-detection" content="telephone=no, address=no, email=no, date=no">
+<meta name="color-scheme" content="light">
 <title>${escapeHtml(title)}</title>
 <style>
 :root {
@@ -279,7 +283,7 @@ export function buildCompactReportHtml({
   --blue: #1d4ed8;
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
   padding: 22px 14px 38px;
@@ -288,6 +292,8 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 14px;
   line-height: 1.4;
+  word-break: break-word;
+  overflow-wrap: break-word;
 }
 .page {
   max-width: 1120px;

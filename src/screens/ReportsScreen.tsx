@@ -289,7 +289,7 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
     }
   };
 
-  const handlePrintCompact = () => {
+  const handlePrintReport = () => {
     if (monthRecords.length === 0) {
       notify('За выбранный месяц пока нет данных для печати.', 'info');
       return;
@@ -387,31 +387,6 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
             />
           </label>
         </div>
-        <div className="report-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleShareHtml}
-            disabled={monthRecords.length === 0}
-          >
-            <Icon name="share" />
-            Красивый отчёт
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={handleExport}
-            disabled={monthRecords.length === 0}
-          >
-            <Icon name="download" />
-            CSV для Excel
-          </button>
-        </div>
-        <p className="field-hint">
-          «Красивый отчёт» — HTML с карточками студентов. CSV — для Excel. Печать
-          подробной ведомости — в настройках, раздел «Дополнительно»; в компактном
-          виде печать и HTML — кнопками под таблицей.
-        </p>
       </section>
 
       <div className="print-only report-print-head">
@@ -646,16 +621,32 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
             </table>
           </div>
 
-          {compactView && (
-            <div className="report-compact-actions no-print">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handlePrintCompact}
-              >
-                <Icon name="print" />
-                Печать таблицы
-              </button>
+          <div className="report-under-actions no-print">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleShareHtml}
+            >
+              <Icon name="share" />
+              Красивый отчёт
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleExport}
+            >
+              <Icon name="download" />
+              CSV для Excel
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handlePrintReport}
+            >
+              <Icon name="print" />
+              Печать / PDF
+            </button>
+            {compactView && (
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -664,8 +655,8 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
                 <Icon name="share" />
                 Отправить HTML
               </button>
-            </div>
-          )}
+            )}
+          </div>
 
           {compactView ? (
             <div className="report-legend report-compact-legend">
@@ -705,8 +696,8 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
 
           <p className="field-hint no-print">
             {compactView
-              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. Кнопки под таблицей печатают или отправляют только эту таблицу.'
-              : 'Нажмите на ФИО, чтобы развернуть итоги и пропуски студента; «Все отметки» в раскрытой строке — полный список; на «Пропусков» — пропуски всей группы.'}
+              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. «Красивый отчёт», CSV, печать и HTML-таблица — под таблицей. Если получатель видит в HTML код, отправьте PDF из «Печать / PDF» → «Сохранить как PDF».'
+              : 'Нажмите на ФИО, чтобы развернуть итоги и пропуски студента; «Все отметки» в раскрытой строке — полный список; на «Пропусков» — пропуски всей группы. «Красивый отчёт», CSV и «Печать / PDF» — сразу под таблицей. PDF открывается на любом устройстве, даже если браузер получателя показывает HTML как текст.'}
           </p>
         </>
       )}

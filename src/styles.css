@@ -417,7 +417,7 @@ a {
   color: var(--text);
   background: transparent;
   transition:
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
     background 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease;
@@ -425,7 +425,6 @@ a {
 
 .btn:active:not(:disabled) {
   transform: scale(0.97);
-  transition-duration: 0.09s;
 }
 
 .btn svg {
@@ -545,12 +544,11 @@ a {
   transition:
     background 0.15s ease,
     color 0.15s ease,
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .icon-button:active:not(:disabled) {
-  transform: scale(0.92);
-  transition-duration: 0.09s;
+  transform: scale(0.97);
 }
 
 .icon-button:hover:not(:disabled) {
@@ -815,12 +813,11 @@ a {
   color: var(--text);
   transition:
     border-color 0.15s ease,
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .group-switcher:active {
-  transform: scale(0.98);
-  transition-duration: 0.09s;
+  transform: scale(0.97);
 }
 
 .group-switcher:hover {
@@ -891,7 +888,7 @@ a {
     var(--hero-grad);
   box-shadow: var(--hero-shadow);
   transition:
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
     box-shadow 0.15s ease;
 }
 
@@ -900,8 +897,7 @@ a {
 }
 
 .mark-hero:active {
-  transform: scale(0.98);
-  transition-duration: 0.09s;
+  transform: scale(0.97);
 }
 
 .mark-hero-icon {
@@ -1049,7 +1045,7 @@ a {
   transition:
     border-color 0.15s ease,
     background 0.15s ease,
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .pair-chip:hover {
@@ -1059,7 +1055,6 @@ a {
 
 .pair-chip:active {
   transform: scale(0.97);
-  transition-duration: 0.09s;
 }
 
 .pair-chip-number {
@@ -1144,7 +1139,9 @@ a {
   font-size: 13.5px;
   font-weight: 700;
   text-align: left;
-  transition: border-color 0.15s ease, transform 0.08s ease;
+  transition:
+    border-color 0.15s ease,
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .quick-action:hover {
@@ -1152,7 +1149,7 @@ a {
 }
 
 .quick-action:active {
-  transform: scale(0.985);
+  transform: scale(0.97);
 }
 
 .quick-action-icon {
@@ -1321,7 +1318,9 @@ a {
   font-weight: 700;
   text-align: left;
   box-shadow: 0 7px 16px color-mix(in srgb, var(--status) 22%, transparent);
-  transition: transform 0.08s ease, filter 0.15s ease;
+  transition:
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 0.15s ease;
 }
 
 .status-button:hover {
@@ -1329,7 +1328,7 @@ a {
 }
 
 .status-button:active {
-  transform: scale(0.988);
+  transform: scale(0.97);
 }
 
 .status-button-symbol {
@@ -1818,7 +1817,7 @@ a {
     border-color 0.15s ease,
     color 0.15s ease,
     box-shadow 0.15s ease,
-    transform 0.1s ease;
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .mark-list-action:hover {
@@ -1826,7 +1825,7 @@ a {
 }
 
 .mark-list-action:active {
-  transform: scale(0.92);
+  transform: scale(0.97);
 }
 
 .mark-list-action.status-present,
@@ -2491,25 +2490,31 @@ a {
   flex: 0 0 auto;
 }
 
-.report-actions {
+.report-under-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  padding: 4px 2px 0;
 }
 
-.report-actions .btn {
+.report-under-actions .btn {
   flex: 1 1 calc(50% - 4px);
-  white-space: nowrap;
-}
-
-.report-actions .btn:not(:first-child) {
+  min-width: 0;
+  min-height: 46px;
   padding: 0 10px;
   gap: 6px;
   font-size: 13px;
+  white-space: normal;
 }
 
-.report-actions .btn:first-child {
-  flex-basis: 100%;
+.report-under-actions .btn svg {
+  flex: none;
+}
+
+@media (max-width: 719px) {
+  .report-under-actions .btn:last-child:nth-child(odd) {
+    flex-basis: 100%;
+  }
 }
 
 .report-stats {
@@ -2811,19 +2816,6 @@ a {
   white-space: nowrap;
 }
 
-.report-compact-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 2px;
-}
-
-.report-compact-actions .btn {
-  flex: 1 1 170px;
-  min-height: 44px;
-  font-size: 13px;
-}
-
 @media (max-width: 639px) {
   .report-table-compact .report-total-col {
     display: none;
@@ -2875,6 +2867,9 @@ a {
 button.report-cell {
   position: relative;
   cursor: pointer;
+  transition:
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 0.15s ease;
 }
 
 button.report-cell:hover {
@@ -2882,7 +2877,7 @@ button.report-cell:hover {
 }
 
 button.report-cell:active {
-  transform: scale(0.94);
+  transform: scale(0.97);
 }
 
 .report-cell.has-note::after {
@@ -3664,7 +3659,7 @@ button.report-cell:active {
   transition:
     border-color 0.15s ease,
     background 0.15s ease,
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .share-option:hover:not(:disabled) {
@@ -3674,7 +3669,6 @@ button.report-cell:active {
 
 .share-option:active:not(:disabled) {
   transform: scale(0.97);
-  transition-duration: 0.09s;
 }
 
 .share-option-icon {
@@ -3717,9 +3711,43 @@ button.report-cell:active {
   gap: 14px;
 }
 
-.advanced-settings {
+.advanced-settings,
+.settings-pairs {
   padding: 0;
   overflow: hidden;
+}
+
+.settings-pairs-intro {
+  margin: 0;
+}
+
+/*
+ * Раскрытие как в UniStore: появление — fade 220 мс + expand 260 мс,
+ * закрытие — fade 140 мс + shrink 200 мс. Где браузер не умеет
+ * анимировать details, остаётся обычное мгновенное раскрытие.
+ */
+@supports (interpolate-size: allow-keywords) {
+  .settings-pairs::details-content,
+  .advanced-settings::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    interpolate-size: allow-keywords;
+    transition:
+      block-size 200ms cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 140ms cubic-bezier(0.4, 0, 0.2, 1),
+      content-visibility 200ms allow-discrete;
+  }
+
+  .settings-pairs[open]::details-content,
+  .advanced-settings[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+    transition:
+      block-size 260ms cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 220ms cubic-bezier(0.4, 0, 0.2, 1),
+      content-visibility 260ms allow-discrete;
+  }
 }
 
 .advanced-head {
@@ -3845,7 +3873,20 @@ button.report-cell:active {
   color: var(--accent-strong);
 }
 
-.settings-screen section[id] {
+@media (max-width: 360px) {
+  .settings-nav {
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .settings-nav button {
+    padding: 5px 7px;
+    font-size: 10.5px;
+  }
+}
+
+.settings-screen section[id],
+.settings-screen details[id] {
   scroll-margin-top: 64px;
 }
 
@@ -4342,7 +4383,11 @@ button.report-cell:active {
   background: var(--surface-2);
   color: var(--text);
   text-align: left;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.08s ease;
+  transition:
+    border-color 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    background 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .theme-option:hover {
@@ -4351,7 +4396,7 @@ button.report-cell:active {
 }
 
 .theme-option:active {
-  transform: scale(0.985);
+  transform: scale(0.97);
 }
 
 .theme-option.is-active {
@@ -4434,6 +4479,18 @@ button.report-cell:active {
   color: #fff;
   background: var(--accent);
   box-shadow: 0 2px 6px var(--accent-glow);
+  animation: theme-check-in 150ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes theme-check-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @media (min-width: 600px) {
@@ -4464,8 +4521,7 @@ button.report-cell:active {
     grid-template-columns: 1fr;
   }
 
-  .report-actions .btn,
-  .report-actions .btn:first-child {
+  .report-under-actions .btn {
     flex-basis: 100%;
   }
 }
@@ -4557,11 +4613,11 @@ button.report-cell:active {
   transition:
     color 0.2s ease,
     background 0.2s ease,
-    transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .bottom-nav-item:active {
-  transform: scale(0.93);
+  transform: scale(0.97);
 }
 
 .bottom-nav.is-dragging .bottom-nav-item.is-active {
@@ -4578,7 +4634,7 @@ button.report-cell:active {
 }
 
 .bottom-nav-item svg {
-  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .bottom-nav-item.is-active svg {
@@ -5127,12 +5183,13 @@ button.report-cell:active {
     grid-template-columns: minmax(0, 1fr) minmax(0, 220px);
   }
 
-  .report-actions {
+  .report-under-actions {
     justify-content: flex-end;
   }
 
-  .report-actions .btn {
+  .report-under-actions .btn {
     flex: 0 1 auto;
+    min-width: 168px;
   }
 }
 
@@ -5205,80 +5262,111 @@ button.report-cell:active {
   }
 }
 
-/* ---------- Переходы между экранами: круг из точки нажатия ---------- */
+/* ---------- Переходы между экранами: параметры UniStore ---------- */
 
 ::view-transition-old(root),
 ::view-transition-new(root) {
   transform-origin: var(--vt-x, 50%) var(--vt-y, 50%);
-  will-change: clip-path, transform, opacity;
+  will-change: transform, opacity;
 }
 
 /*
- * Вперёд: новый экран раскрывается кругом от пальца, старый остаётся
- * под ним и едва отходит назад. Назад: старый экран закрывается к точке,
- * открывая предыдущий — получается обратная круговая шторка.
+ * Вперёд: новый экран — fade 220 мс + scale 0.82→1 за 340 мс,
+ * старый — fade 140 мс + scale 1→0.97 за 220 мс.
+ * Назад: новый экран — fade 200 мс + scale 0.86→1 за 320 мс,
+ * старый — fade 150 мс + scale 1→0.92 за 240 мс.
+ * Тема: мягкое перекрытие за 460 мс.
+ * Кривая FastOutSlowInEasing из Compose: cubic-bezier(0.4, 0, 0.2, 1).
  */
 ::view-transition-old(root) {
   z-index: 0;
-  animation: vt-out-forward 300ms cubic-bezier(0.4, 0, 0.6, 1) both;
+  animation:
+    vt-fade-out 140ms cubic-bezier(0.4, 0, 0.2, 1) both,
+    vt-scale-out 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 ::view-transition-new(root) {
   z-index: 1;
-  animation: vt-in-forward 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation:
+    vt-fade-in 220ms cubic-bezier(0.4, 0, 0.2, 1) both,
+    vt-scale-in 340ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 :root[data-vt-direction='back']::view-transition-old(root) {
   z-index: 2;
-  animation: vt-out-back 360ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation:
+    vt-fade-out 150ms cubic-bezier(0.4, 0, 0.2, 1) both,
+    vt-scale-out-back 240ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 :root[data-vt-direction='back']::view-transition-new(root) {
   z-index: 1;
-  animation: vt-in-back 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation:
+    vt-fade-in 200ms cubic-bezier(0.4, 0, 0.2, 1) both,
+    vt-scale-in-back 320ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-@keyframes vt-in-forward {
+:root[data-vt-direction='theme']::view-transition-old(root) {
+  z-index: 0;
+  animation: vt-fade-out 460ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+:root[data-vt-direction='theme']::view-transition-new(root) {
+  z-index: 1;
+  animation: vt-fade-in 460ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes vt-fade-in {
   from {
-    opacity: 1;
-    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+    opacity: 0;
   }
   to {
     opacity: 1;
-    clip-path: circle(var(--vt-radius, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
   }
 }
 
-@keyframes vt-out-forward {
+@keyframes vt-fade-out {
   from {
     opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-scale-in {
+  from {
+    transform: scale(0.82);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes vt-scale-in-back {
+  from {
+    transform: scale(0.86);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes vt-scale-out {
+  from {
     transform: scale(1);
   }
   to {
-    opacity: 0.92;
-    transform: scale(1.008);
+    transform: scale(0.97);
   }
 }
 
-@keyframes vt-out-back {
+@keyframes vt-scale-out-back {
   from {
-    opacity: 1;
-    clip-path: circle(var(--vt-radius, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
-  }
-  to {
-    opacity: 0.96;
-    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
-  }
-}
-
-@keyframes vt-in-back {
-  from {
-    opacity: 1;
-    transform: scale(1.012);
-  }
-  to {
-    opacity: 1;
     transform: scale(1);
+  }
+  to {
+    transform: scale(0.92);
   }
 }
 
@@ -5297,6 +5385,11 @@ button.report-cell:active {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .settings-pairs::details-content,
+  .advanced-settings::details-content {
+    transition: none !important;
   }
 }
 

@@ -580,14 +580,28 @@ function AppContent() {
 
   useEffect(() => {
     const rememberOrigin = (event: PointerEvent) => {
+      // UniStore запоминает центр нажатого элемента, а не точку касания:
+      // так переход одинаково раскрывается из кнопки, карточки или вкладки.
+      const element = (event.target as Element | null)?.closest?.(
+        'button, a, [role="button"], .bottom-nav-item',
+      ) as HTMLElement | null;
+      if (element) {
+        const rect = element.getBoundingClientRect();
+        transitionOrigin.current = {
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+          hasPointer: true,
+        };
+        return;
+      }
       transitionOrigin.current = {
         x: event.clientX,
         y: event.clientY,
         hasPointer: true,
       };
     };
-    // pointerup важен для свайпа: круг должен раскрываться из точки,
-    // где палец отпустил вкладку, а не из точки первого касания.
+    // pointerup важен для свайпа: если палец отпущен вне кнопки, берём
+    // точку отпускания, чтобы переход стартовал из-под пальца.
     window.addEventListener('pointerdown', rememberOrigin, { passive: true, capture: true });
     window.addEventListener('pointerup', rememberOrigin, { passive: true, capture: true });
     return () => {
@@ -597,8 +611,9 @@ function AppContent() {
   }, []);
 
   /**
-   * Переход «круговая шторка из точки нажатия»: новый экран раскрывается
-   * кругом от пальца, старый мягко отходит назад. Назад — круг закрывается.
+   * Переход как в UniStore: новый экран — fade 220 мс и scale 0.82→1 за
+   * 340 мс, старый — fade 140 мс и scale 1→0.97 за 220 мс. Назад —
+   * fade 200/150 мс и scale 0.86→1 / 1→0.92 за 320/240 мс.
    * Если View Transitions недоступны или включено уменьшение движения,
    * экран меняется сразу.
    */
