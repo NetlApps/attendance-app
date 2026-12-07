@@ -6,6 +6,8 @@ declare global {
     saveFile?: (filename: string, mime: string, content: string) => void;
     /** Открывает системный диалог «Поделиться» с текстовым файлом. */
     shareFile?: (filename: string, mime: string, content: string) => void;
+    /** Готовит PDF из HTML-отчёта и открывает системный диалог «Поделиться». */
+    sharePdf?: (filename: string, html: string, landscape: boolean) => void;
     /** Планирует системные будильники напоминаний (работают при закрытом приложении). */
     scheduleReminders?: (
       enabled: boolean,

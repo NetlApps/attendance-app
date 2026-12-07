@@ -14,7 +14,7 @@ import {
   pairTimeLabel,
   plural,
   scheduleForDate,
-  shareTextFile,
+  shareReportFile,
   shortName,
   slotAt,
   slotName,
@@ -108,7 +108,7 @@ export function HomeScreen({
     try {
       const periodLabel = period === 'today' ? formatDate(today) : monthLabel(month);
       const periodKey = period === 'today' ? today : month;
-      const result = await shareTextFile(
+      const result = await shareReportFile(
         reportHtmlFileName(activeGroup.name, periodKey),
         buildReportHtml({
           group: activeGroup,
@@ -117,8 +117,8 @@ export function HomeScreen({
           periodLabel,
           periodCaption: period === 'today' ? 'Дата' : 'Месяц',
         }),
-        'text/html',
         `Отчёт за ${periodLabel}`,
+        false,
       );
       if (result === 'downloaded') {
         notify('Файл сохранён в «Загрузки».', 'success');

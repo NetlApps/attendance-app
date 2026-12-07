@@ -361,7 +361,7 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
   min-height: 28px;
   padding: 0 4px;
   border-radius: 7px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: inherit;
   font-size: 13px;
   font-weight: 800;
   line-height: 1;
@@ -381,7 +381,7 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
 .percent.is-bad { color: var(--red); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; color: #475569; font-size: 11px; }
 .legend span { display: inline-flex; align-items: center; gap: 4px; }
-.legend b { display: inline-flex; justify-content: center; min-width: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.legend b { display: inline-flex; justify-content: center; min-width: 12px; font-family: inherit; font-size: 12px; }
 .formula { margin: 6px 0 0; color: var(--muted); font-size: 10px; }
 @media (max-width: 639px) {
   body { padding: 8px; }
@@ -405,14 +405,14 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
   thead th { font-size: 7px; }
   .day-head .day-date { font-size: 7.2px; }
   .day-head small, .day-head em { font-size: 6.5px; }
-  .name-cell { min-width: 0; padding: 2px 4px; font-size: 7.1px; }
+  .name-cell { min-width: 0; padding: 2px 4px; font-size: 7.5px; }
   .num { min-width: 0; height: auto; margin-right: 2px; padding: 0; background: transparent; font-size: 6.5px; }
-  .seq { min-height: 0; padding: 0; font-size: 8px; }
+  .seq { min-height: 0; padding: 0; font-size: 10px; }
   .total-col { display: table-cell; min-width: 0; font-size: 7px; }
   .row-summary { display: none; }
-  .legend { margin-top: 5px; font-size: 7px; }
-  .legend b { font-size: 7.5px; }
-  .formula { font-size: 6.5px; }
+  .legend { margin-top: 5px; font-size: 8px; }
+  .legend b { font-size: 9px; }
+  .formula { font-size: 7.5px; }
   * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
 }
 </style>

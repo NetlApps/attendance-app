@@ -18,11 +18,14 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Vibrator;
+import android.print.PdfPrint;
 import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.webkit.ConsoleMessage;
@@ -32,6 +35,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -359,6 +363,11 @@ public class MainActivity extends Activity {
     }
 
     @JavascriptInterface
+    public void sharePdf(String filename, String html, boolean landscape) {
+      shareHtmlAsPdf(filename, html, landscape);
+    }
+
+    @JavascriptInterface
     public void notify(String title, String body) {
       showNotification(title, body);
     }
@@ -585,6 +594,144 @@ public class MainActivity extends Activity {
                 .show();
           }
         });
+  }
+
+  private void shareHtmlAsPdf(String filename, String html, boolean landscape) {
+    runOnUiThread(
+        () -> {
+          if (isFinishing() || isDestroyed()) return;
+          final String safeName = safePdfName(filename);
+          String source = html == null ? "" : html;
+          if (!source.isEmpty() && source.charAt(0) == '\uFEFF') {
+            source = source.substring(1);
+          }
+
+          final WebView pdfView = new WebView(this);
+          pdfView.setBackgroundColor(Color.WHITE);
+          WebSettings settings = pdfView.getSettings();
+          settings.setJavaScriptEnabled(false);
+          settings.setBlockNetworkLoads(true);
+
+          final FrameLayout host = new FrameLayout(this);
+          host.setAlpha(0f);
+          host.addView(pdfView, new FrameLayout.LayoutParams(1, 1));
+          addContentView(host, new ViewGroup.LayoutParams(1, 1));
+
+          final String content = source;
+          pdfView.setWebViewClient(
+              new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                  view.postDelayed(
+                      () -> createPdfAndShare(view, host, safeName, landscape), 350);
+                }
+              });
+          pdfView.loadDataWithBaseURL(null, content, "text/html", "UTF-8", null);
+        });
+  }
+
+  private void createPdfAndShare(
+      WebView view, View host, String safeName, boolean landscape) {
+    File dir = new File(getCacheDir(), "share");
+    if (!dir.exists() && !dir.mkdirs()) {
+      finishPdfView(view, host);
+      showPdfError("Не удалось создать папку для PDF");
+      return;
+    }
+
+    File file = new File(dir, safeName);
+    PrintAttributes attributes =
+        new PrintAttributes.Builder()
+            .setMediaSize(
+                landscape
+                    ? PrintAttributes.MediaSize.ISO_A4.asLandscape()
+                    : PrintAttributes.MediaSize.ISO_A4)
+            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+            .setResolution(new PrintAttributes.Resolution("pdf", "pdf", 300, 300))
+            .build();
+
+    PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeName);
+    new PdfPrint(
+            attributes,
+            new PdfPrint.Listener() {
+              @Override
+              public void onSuccess(File pdf) {
+                runOnUiThread(
+                    () -> {
+                      finishPdfView(view, host);
+                      if (pdf.length() <= 0) {
+                        showPdfError("PDF получился пустым");
+                        return;
+                      }
+                      sharePdfFile(pdf);
+                    });
+              }
+
+              @Override
+              public void onFailure(String message) {
+                runOnUiThread(
+                    () -> {
+                      finishPdfView(view, host);
+                      showPdfError(message);
+                    });
+              }
+            })
+        .print(adapter, file);
+  }
+
+  private void finishPdfView(WebView view, View host) {
+    try {
+      ViewGroup parent = (ViewGroup) host.getParent();
+      if (parent != null) parent.removeView(host);
+    } catch (Exception ignored) {
+      // Родитель уже уничтожен.
+    }
+    try {
+      view.destroy();
+    } catch (Exception ignored) {
+      // WebView уже уничтожен.
+    }
+  }
+
+  private void showPdfError(String message) {
+    Toast.makeText(
+            MainActivity.this,
+            message == null || message.trim().isEmpty()
+                ? "Не удалось создать PDF"
+                : message,
+            Toast.LENGTH_LONG)
+        .show();
+  }
+
+  private void sharePdfFile(File file) {
+    try {
+      Uri uri = ReportFileProvider.uriFor(file.getName());
+      Intent send = new Intent(Intent.ACTION_SEND);
+      send.setType("application/pdf");
+      send.putExtra(Intent.EXTRA_STREAM, uri);
+      send.putExtra(Intent.EXTRA_SUBJECT, file.getName());
+      send.putExtra(Intent.EXTRA_TITLE, file.getName());
+      send.setClipData(ClipData.newUri(getContentResolver(), file.getName(), uri));
+      send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+      Intent chooser = Intent.createChooser(send, "Отправить отчёт");
+      chooser.addFlags(
+          Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      startActivity(chooser);
+    } catch (Exception error) {
+      showPdfError("Не удалось отправить PDF: " + error.getMessage());
+    }
+  }
+
+  private String safePdfName(String filename) {
+    String name =
+        filename == null || filename.trim().isEmpty()
+            ? "Посещаемость.pdf"
+            : filename.replaceAll("[\\\\/:*?\"<>|]", "_");
+    if (!name.toLowerCase(Locale.US).endsWith(".pdf")) {
+      name = name.replaceFirst("(?i)\\.html?$", "") + ".pdf";
+    }
+    return name;
   }
 
   private void saveTextFile(String filename, String mime, String content) {

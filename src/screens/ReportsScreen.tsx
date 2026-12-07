@@ -14,7 +14,7 @@ import {
   formatDateShort,
   formatPercent,
   monthLabel,
-  shareTextFile,
+  shareReportFile,
   shortName,
   slotName,
   slotShortName,
@@ -79,6 +79,11 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
   const [compactView, setCompactView] = useState(false);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const groupPickerRef = useRef<HTMLDivElement | null>(null);
+  const canSharePdf =
+    typeof window !== 'undefined' && Boolean(window.AndroidApp?.sharePdf);
+  const shareHint = canSharePdf
+    ? '«Красивый отчёт» отправляет PDF — его принимают ВК, MAX и Telegram.'
+    : '«Красивый отчёт» отправляет HTML; если мессенджер его не принимает, сохраните PDF через «Печать / PDF» → «Сохранить как PDF».';
 
   const group =
     data.groups.find((candidate) => candidate.id === groupId) ?? data.groups[0];
@@ -243,7 +248,10 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
       return;
     }
     try {
-      const result = await shareTextFile(
+      if (canSharePdf) {
+        notify('Готовлю PDF для отправки…', 'info');
+      }
+      const result = await shareReportFile(
         reportHtmlFileName(group.name, month),
         buildCompactReportHtml({
           group,
@@ -251,8 +259,8 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
           records: monthRecords,
           month,
         }),
-        'text/html',
         `Отчёт за ${monthLabel(month)}`,
+        true,
       );
       if (result === 'downloaded') {
         notify('Файл сохранён в «Загрузки».', 'success');
@@ -659,8 +667,9 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
 
           <p className="field-hint no-print">
             {compactView
-              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. «Красивый отчёт», CSV и «Печать / PDF» — под таблицей. Если получатель видит в HTML код, отправьте PDF из «Печать / PDF» → «Сохранить как PDF».'
-              : 'Нажмите на ФИО, чтобы развернуть итоги и пропуски студента; «Все отметки» в раскрытой строке — полный список; на «Пропусков» — пропуски всей группы. «Красивый отчёт», CSV и «Печать / PDF» — сразу под таблицей. PDF открывается на любом устройстве, даже если браузер получателя показывает HTML как текст.'}
+              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. «Красивый отчёт», CSV и «Печать / PDF» — под таблицей.'
+              : 'Нажмите на ФИО, чтобы развернуть итоги и пропуски студента; «Все отметки» в раскрытой строке — полный список; на «Пропусков» — пропуски всей группы. «Красивый отчёт», CSV и «Печать / PDF» — сразу под таблицей.'}{' '}
+            {shareHint}
           </p>
         </>
       )}

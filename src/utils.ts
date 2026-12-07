@@ -345,6 +345,27 @@ export async function shareTextFile(
   return 'downloaded';
 }
 
+/**
+ * Отправляет готовый HTML-отчёт.
+ *
+ * В APK файл превращается в PDF: ВК и MAX не принимают HTML-вложения.
+ * В браузере оставляем прежний HTML через Web Share API.
+ */
+export async function shareReportFile(
+  filename: string,
+  html: string,
+  title: string,
+  landscape: boolean,
+): Promise<ShareFileResult> {
+  if (typeof window !== 'undefined' && window.AndroidApp?.sharePdf) {
+    const pdfName = filename.replace(/\.html?$/i, '.pdf');
+    window.AndroidApp.sharePdf(pdfName, html, landscape);
+    return 'shared';
+  }
+
+  return shareTextFile(filename, html, 'text/html', title);
+}
+
 export function csvCell(value: string | number): string {
   const text = String(value);
   if (/[;"\n\r]/.test(text)) {

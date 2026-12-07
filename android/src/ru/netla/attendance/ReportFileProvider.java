@@ -73,6 +73,7 @@ public class ReportFileProvider extends ContentProvider {
     String name = file == null ? "" : file.getName().toLowerCase(Locale.US);
     if (name.endsWith(".html") || name.endsWith(".htm")) return "text/html";
     if (name.endsWith(".json")) return "application/json";
+    if (name.endsWith(".pdf")) return "application/pdf";
     if (name.endsWith(".txt")) return "text/plain";
     return "text/csv";
   }
