@@ -28,8 +28,12 @@ import {
   buildCompactDays,
   buildCompactParts,
   buildCompactReportHtml,
+  buildHoursParts,
   compactDayLabel,
+  hoursDayLabel,
+  type ReportView,
 } from '../reportCompact';
+import { missedHoursForRecords, type MissedHoursSummary } from '../missedHours';
 import { AttendanceEditModal } from '../components/AttendanceEditModal';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
@@ -57,7 +61,9 @@ interface ReportRow {
   student: Student;
   number?: number;
   counts: Record<Status, number>;
+  hours: MissedHoursSummary;
   total: number;
+  missed: number;
   percent: string;
 }
 
@@ -76,7 +82,7 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
   const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
   const [absencesOpen, setAbsencesOpen] = useState(false);
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
-  const [compactView, setCompactView] = useState(false);
+  const [reportView, setReportView] = useState<ReportView>('pairs');
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const groupPickerRef = useRef<HTMLDivElement | null>(null);
   const canSharePdf =
@@ -180,7 +186,9 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
         student,
         number: student.archived ? undefined : displayNumber,
         counts,
+        hours: missedHoursForRecords(records),
         total: records.length,
+        missed: counts.absent + counts.sick + counts.excused,
         percent: formatPercent(visited, records.length),
       });
     }
@@ -192,7 +200,7 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
     const absent = counts.absent + counts.sick + counts.excused;
     const visited = counts.present + counts.late;
     const percent = formatPercent(visited, monthRecords.length);
-    return { counts, absent, percent };
+    return { counts, absent, percent, hours: missedHoursForRecords(monthRecords) };
   }, [monthRecords]);
 
   const absenceEntries = useMemo<AbsenceEntry[]>(() => {
@@ -205,6 +213,7 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
   }, [data.students, monthRecords]);
 
   const detailRow = rows.find((row) => row.student.id === detailStudentId) ?? null;
+  const dayView = reportView !== 'pairs';
 
   const handleExport = () => {
     if (!group || monthRecords.length === 0) {
@@ -258,6 +267,7 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
           students: data.students,
           records: monthRecords,
           month,
+          view: reportView === 'hours' ? 'hours' : 'symbols',
         }),
         `Отчёт за ${monthLabel(month)}`,
         true,
@@ -387,6 +397,10 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
         <span>
           Занятий отмечено: <strong>{columns.length}</strong>
         </span>
+        <span>
+          Пропущено часов: <strong>{totals.hours.total} ч</strong> (неуваж.{' '}
+          {totals.hours.unexcused} · уваж. {totals.hours.excused})
+        </span>
       </div>
 
       {monthRecords.length === 0 ? (
@@ -435,36 +449,45 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
           <div className="report-view-bar no-print">
             <span className="report-view-label">Вид отчёта</span>
             <div className="report-view-switch" role="group" aria-label="Вид отчёта">
-              <button
-                type="button"
-                className={!compactView ? 'is-active' : ''}
-                aria-pressed={!compactView}
-                onClick={() => setCompactView(false)}
-              >
-                По парам
-              </button>
-              <button
-                type="button"
-                className={compactView ? 'is-active' : ''}
-                aria-pressed={compactView}
-                onClick={() => setCompactView(true)}
-              >
-                Компактно
-              </button>
+              {(
+                [
+                  ['pairs', 'По парам'],
+                  ['symbols', 'Символы'],
+                  ['hours', 'Часы'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={reportView === value ? 'is-active' : ''}
+                  aria-pressed={reportView === value}
+                  onClick={() => setReportView(value)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="report-table-wrap">
-            <table className={`report-table${compactView ? ' report-table-compact' : ''}`}>
+            <table
+              className={`report-table${dayView ? ' report-table-compact' : ''}${
+                reportView === 'hours' ? ' report-table-hours' : ''
+              }`}
+            >
               <thead>
                 <tr>
                   <th className="report-name-col">№ / Студент</th>
-                  {compactView
+                  {dayView
                     ? days.map((day) => (
-                        <th key={day.date} className="report-date-col report-compact-col">
+                        <th
+                          key={day.date}
+                          className="report-date-col report-compact-col"
+                          title={`${day.pairs.length} п. · ${day.hours} ч`}
+                        >
                           <span>{formatDateShort(day.date)}</span>
                           <small>{weekdayShort(day.date)}</small>
-                          <em>{day.pairs.length} п.</em>
+                          <em>{reportView === 'hours' ? `${day.hours} ч` : `${day.pairs.length} п.`}</em>
                         </th>
                       ))
                     : columns.map((column) => (
@@ -481,6 +504,18 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
                   <th className="report-total-col">Уваж.</th>
                   <th className="report-total-col">Опоздал</th>
                   <th className="report-total-col">%</th>
+                  <th
+                    className="report-total-col report-hours-col"
+                    title="Пропущено часов без уважительной причины («Не было»)"
+                  >
+                    Неуваж., ч
+                  </th>
+                  <th
+                    className="report-total-col report-hours-col"
+                    title="Пропущено часов по болезни и уважительной причине"
+                  >
+                    Уваж., ч
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -515,38 +550,68 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
                             <Icon name="chevron-right" size={14} />
                           </button>
                           {row.student.archived && <small>архив</small>}
-                          {compactView && (
+                          {dayView && (
                             <span className="report-compact-summary">
-                              {row.total} отм. ·{' '}
-                              {row.counts.absent + row.counts.sick + row.counts.excused}{' '}
-                              проп.
+                              {reportView === 'hours'
+                                ? `${row.total} отм. · ${row.hours.total} ч (${row.hours.unexcused} неуваж., ${row.hours.excused} уваж.)`
+                                : `${row.total} отм. · ${row.missed} проп.`}
                             </span>
                           )}
                         </th>
-                        {compactView
+                        {dayView
                           ? days.map((day) => {
-                              const parts = buildCompactParts(
-                                day,
-                                recordLookup,
-                                row.student.id,
-                              );
-                              const label = compactDayLabel(day, parts);
+                              const parts =
+                                reportView === 'hours'
+                                  ? buildHoursParts(day, recordLookup, row.student.id)
+                                  : buildCompactParts(day, recordLookup, row.student.id);
+                              const label =
+                                reportView === 'hours'
+                                  ? hoursDayLabel(day, recordLookup, row.student.id)
+                                  : compactDayLabel(day, parts);
                               return (
                                 <td key={day.date} className="report-compact-cell">
                                   <span
-                                    className="report-compact-sequence"
+                                    className={`report-compact-sequence${
+                                      reportView === 'hours' ? ' report-hours-sequence' : ''
+                                    }`}
                                     title={label}
                                     aria-label={label}
                                     role="img"
                                   >
-                                    {parts.map((part, partIndex) => (
-                                      <span
-                                        key={`${day.date}-${partIndex}`}
-                                        className={`report-compact-char${part.status ? ` status-${part.status}` : ' is-empty'}`}
-                                      >
-                                        {part.symbol}
-                                      </span>
-                                    ))}
+                                    {parts.map((part, partIndex) =>
+                                      reportView === 'hours' ? (
+                                        <span
+                                          key={`${day.date}-${partIndex}`}
+                                          className={`report-hours-token${
+                                            part.status
+                                              ? ` cell-${part.status}`
+                                              : ' is-empty'
+                                          }`}
+                                          title={
+                                            part.status === 'excused'
+                                              ? 'Уважительная причина / болезнь (часы)'
+                                              : part.status === 'absent'
+                                                ? 'Без уважительной причины (часы)'
+                                                : part.status === 'present'
+                                                  ? 'Был'
+                                                  : 'Нет отметки'
+                                          }
+                                        >
+                                          {part.symbol}
+                                        </span>
+                                      ) : (
+                                        <span
+                                          key={`${day.date}-${partIndex}`}
+                                          className={`report-compact-char${
+                                            part.status
+                                              ? ` status-${part.status}`
+                                              : ' is-empty'
+                                          }`}
+                                        >
+                                          {part.symbol}
+                                        </span>
+                                      ),
+                                    )}
                                   </span>
                                 </td>
                               );
@@ -580,10 +645,28 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
                         <td className="report-total-col">{row.counts.excused}</td>
                         <td className="report-total-col">{row.counts.late}</td>
                         <td className="report-total-col report-percent">{row.percent}</td>
+                        <td
+                          className={`report-total-col report-hours-col${
+                            row.hours.unexcused > 0
+                              ? ' cell-absent is-unexcused'
+                              : ' is-zero'
+                          }`}
+                        >
+                          {row.hours.unexcused}
+                        </td>
+                        <td
+                          className={`report-total-col report-hours-col${
+                            row.hours.excused > 0
+                              ? ' cell-excused is-excused'
+                              : ' is-zero'
+                          }`}
+                        >
+                          {row.hours.excused}
+                        </td>
                       </tr>
                       {isExpanded && (
                         <tr className="report-detail-row">
-                          <td colSpan={(compactView ? days.length : columns.length) + 8}>
+                          <td colSpan={(dayView ? days.length : columns.length) + 10}>
                             <div className="report-detail-sticky" id={detailId}>
                               <ReportStudentDetail
                                 student={row.student}
@@ -629,7 +712,23 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
             </button>
           </div>
 
-          {compactView ? (
+          {reportView === 'hours' ? (
+            <div className="report-legend report-hours-legend">
+              <span>
+                <b className="cell-present">+</b> был
+              </span>
+              <span>
+                <b className="cell-absent is-plain">2</b> неуваж. пропуск (часы)
+              </span>
+              <span>
+                <b className="cell-excused is-circle">2</b> уваж. причина / болезнь (часы)
+              </span>
+              <span>
+                <b>—</b> нет отметки
+              </span>
+              <span className="muted">Пара = 2 ч · классный час = 1 ч</span>
+            </div>
+          ) : reportView === 'symbols' ? (
             <div className="report-legend report-compact-legend">
               <span>
                 <b>+</b> был
@@ -665,10 +764,26 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
             </div>
           )}
 
+          <div className="report-hours-total no-print">
+            <span>Пропущено часов за месяц</span>
+            <strong>{totals.hours.total} ч</strong>
+            <span className="report-hours-pill cell-absent is-unexcused">
+              неуваж. {totals.hours.unexcused} ч
+            </span>
+            <span className="report-hours-pill cell-excused is-excused">
+              уваж. {totals.hours.excused} ч
+            </span>
+            <span className="report-hours-note">
+              пара = 2 ч · классный час = 1 ч
+            </span>
+          </div>
+
           <p className="field-hint no-print">
-            {compactView
-              ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. «Красивый отчёт», CSV и «Печать / PDF» — под таблицей.'
-              : 'Нажмите на ФИО, чтобы развернуть итоги и пропуски студента; «Все отметки» в раскрытой строке — полный список; на «Пропусков» — пропуски всей группы. «Красивый отчёт», CSV и «Печать / PDF» — сразу под таблицей.'}{' '}
+            {reportView === 'hours'
+              ? 'В виде «Часы»: пара = 2 ч, классный час = 1 ч. Число без кружка — пропуск без уважительной причины, число в кружке — болезнь или уважительная причина; «+» — был. Справа — итоги часов за месяц: неуваж. и уваж.'
+              : reportView === 'symbols'
+                ? 'Один символ — одна пара. Если все пары дня совпадают, остаётся один символ: + был, - не был, Б болел, У уважительная причина, О опоздал. Справа — часы пропусков (неуваж. и уваж.). «Красивый отчёт», CSV и «Печать / PDF» — под таблицей.'
+                : 'Нажмите на ФИО, чтобы развернуть итоги и пропуски студента; «Все отметки» в раскрытой строке — полный список; на «Пропусков» — пропуски всей группы. Справа — часы пропусков (неуваж. и уваж.). «Красивый отчёт», CSV и «Печать / PDF» — сразу под таблицей.'}{' '}
             {shareHint}
           </p>
         </>

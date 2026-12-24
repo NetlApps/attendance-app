@@ -1,5 +1,10 @@
 import { STATUS_META, STATUS_ORDER } from './constants';
 import { buildReportData, type ReportStudentEntry } from './reportData';
+import {
+  missedHoursForRecords,
+  pairHours,
+  totalHoursForPairs,
+} from './missedHours';
 import type { Attendance, Group, Status, Student } from './types';
 import {
   comparePairNumbers,
@@ -13,9 +18,14 @@ import {
   weekdayShort,
 } from './utils';
 
+export type ReportView = 'pairs' | 'symbols' | 'hours';
+export type CompactReportView = Exclude<ReportView, 'pairs'>;
+
 export interface CompactDay {
   date: string;
   pairs: number[];
+  /** Сколько всего часов в отмеченных парах этого дня. */
+  hours: number;
 }
 
 export interface CompactPart {
@@ -42,10 +52,14 @@ export function buildCompactDays(
     pairs.push(column.pairNumber);
     map.set(column.date, pairs);
   }
-  return [...map.entries()].map(([date, pairs]) => ({
-    date,
-    pairs: [...pairs].sort(comparePairNumbers),
-  }));
+  return [...map.entries()].map(([date, pairs]) => {
+    const sortedPairs = [...pairs].sort(comparePairNumbers);
+    return {
+      date,
+      pairs: sortedPairs,
+      hours: totalHoursForPairs(sortedPairs),
+    };
+  });
 }
 
 export function buildCompactParts(
@@ -97,6 +111,115 @@ export function compactDayLabel(day: CompactDay, parts: CompactPart[]): string {
     .join(', ')}`;
 }
 
+export interface HoursDayBreakdown {
+  markedPairs: number;
+  attendedPairs: number;
+  latePairs: number;
+  absentPairs: number;
+  sickPairs: number;
+  excusedPairs: number;
+  /** Часы без уважительной причины. */
+  unexcused: number;
+  /** Часы по болезни или уважительной причине. */
+  excused: number;
+}
+
+/** Разбор одного дня студента для вида «Часы». */
+export function dayHoursBreakdown(
+  day: CompactDay,
+  records: Map<string, Attendance>,
+  studentId: string,
+): HoursDayBreakdown {
+  const breakdown: HoursDayBreakdown = {
+    markedPairs: 0,
+    attendedPairs: 0,
+    latePairs: 0,
+    absentPairs: 0,
+    sickPairs: 0,
+    excusedPairs: 0,
+    unexcused: 0,
+    excused: 0,
+  };
+  for (const pairNumber of day.pairs) {
+    const record = records.get(`${studentId}|${day.date}|${pairNumber}`);
+    if (!record) continue;
+    breakdown.markedPairs += 1;
+    const hours = pairHours(pairNumber);
+    if (record.status === 'present') {
+      breakdown.attendedPairs += 1;
+    } else if (record.status === 'late') {
+      breakdown.attendedPairs += 1;
+      breakdown.latePairs += 1;
+    } else if (record.status === 'absent') {
+      breakdown.absentPairs += 1;
+      breakdown.unexcused += hours;
+    } else if (record.status === 'sick') {
+      breakdown.sickPairs += 1;
+      breakdown.excused += hours;
+    } else if (record.status === 'excused') {
+      breakdown.excusedPairs += 1;
+      breakdown.excused += hours;
+    }
+  }
+  return breakdown;
+}
+
+/**
+ * Ячейка дня в виде «Часы»: «+» — был, число без кружка — часы без
+ * уважительной причины, число в кружке — часы по болезни/уважительной причине.
+ */
+export function buildHoursParts(
+  day: CompactDay,
+  records: Map<string, Attendance>,
+  studentId: string,
+): CompactPart[] {
+  const breakdown = dayHoursBreakdown(day, records, studentId);
+  if (breakdown.markedPairs === 0) return [{ symbol: '—', status: null }];
+
+  const parts: CompactPart[] = [];
+  if (breakdown.attendedPairs > 0) {
+    parts.push({ symbol: '+', status: 'present' });
+  }
+  if (breakdown.unexcused > 0) {
+    parts.push({ symbol: String(breakdown.unexcused), status: 'absent' });
+  }
+  if (breakdown.excused > 0) {
+    parts.push({ symbol: String(breakdown.excused), status: 'excused' });
+  }
+  return parts;
+}
+
+/** Подробная подпись ячейки дня в виде «Часы». */
+export function hoursDayLabel(
+  day: CompactDay,
+  records: Map<string, Attendance>,
+  studentId: string,
+): string {
+  const dateLabel = formatDate(day.date);
+  const breakdown = dayHoursBreakdown(day, records, studentId);
+  if (breakdown.markedPairs === 0) return `${dateLabel}: нет отметки`;
+
+  const details: string[] = [];
+  if (breakdown.attendedPairs > 0) {
+    const late =
+      breakdown.latePairs > 0 ? `, в том числе опоздал: ${breakdown.latePairs}` : '';
+    details.push(`посещено ${breakdown.attendedPairs} из ${day.pairs.length} пар${late}`);
+  }
+  if (breakdown.unexcused > 0) {
+    details.push(`${breakdown.unexcused} ч пропущено без уважительной причины`);
+  }
+  if (breakdown.excused > 0) {
+    details.push(
+      `${breakdown.excused} ч пропущено по уважительной причине (болезнь или уваж.)`,
+    );
+  }
+  const unmarked = day.pairs.length - breakdown.markedPairs;
+  if (unmarked > 0) {
+    details.push(`нет отметки: ${unmarked} ${plural(unmarked, 'пара', 'пары', 'пар')}`);
+  }
+  return `${dateLabel}: ${details.join('; ')}`;
+}
+
 const HTML_ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -124,12 +247,15 @@ export interface CompactReportHtmlOptions {
   /** Отметки только за выбранный месяц и только этой группы. */
   records: Attendance[];
   month: string;
+  /** Вид таблицы: обычные символы или часы. По умолчанию — символы. */
+  view?: CompactReportView;
 }
 
 function compactRowHtml(
   entry: ReportStudentEntry,
   days: CompactDay[],
   recordLookup: Map<string, Attendance>,
+  view: CompactReportView,
 ): string {
   const number = entry.student.archived
     ? '<span class="num is-archived" title="Архив">А</span>'
@@ -137,26 +263,47 @@ function compactRowHtml(
   const archived = entry.student.archived
     ? '<span class="tag">архив</span>'
     : '';
-  const summary = `${entry.total} отм. · ${entry.missed} проп.`;
+  const hours = missedHoursForRecords(entry.records);
+  const summary = `${entry.total} отм. · ${entry.missed} проп. · ${hours.total} ч (${hours.unexcused} неуваж., ${hours.excused} уваж.)`;
 
   const cells = days
     .map((day) => {
-      const parts = buildCompactParts(day, recordLookup, entry.student.id);
-      const label = compactDayLabel(day, parts);
+      const parts =
+        view === 'hours'
+          ? buildHoursParts(day, recordLookup, entry.student.id)
+          : buildCompactParts(day, recordLookup, entry.student.id);
+      const label =
+        view === 'hours'
+          ? hoursDayLabel(day, recordLookup, entry.student.id)
+          : compactDayLabel(day, parts);
       const symbols = parts
         .map((part) => {
-          const className = part.status ? `s-${part.status}` : 'is-empty';
-          const title = part.status
-            ? STATUS_META[part.status].label
-            : 'Нет отметки';
-          return `<span class="sym ${className}" title="${escapeHtml(title)}">${escapeHtml(
+          const className =
+            view === 'hours'
+              ? `hours-token${part.status ? ` s-${part.status}` : ' is-empty'}`
+              : `sym${part.status ? ` s-${part.status}` : ' is-empty'}`;
+          const title =
+            view === 'hours'
+              ? part.status === 'excused'
+                ? 'Уважительная причина / болезнь (часы)'
+                : part.status === 'absent'
+                  ? 'Без уважительной причины (часы)'
+                  : part.status === 'present'
+                    ? 'Был'
+                    : 'Нет отметки'
+              : part.status
+                ? STATUS_META[part.status].label
+                : 'Нет отметки';
+          return `<span class="${className}" title="${escapeHtml(title)}">${escapeHtml(
             part.symbol,
           )}</span>`;
         })
         .join('');
-      return `<td class="day-cell"><span class="seq" role="img" aria-label="${escapeHtml(
+      return `<td class="day-cell"><span class="seq${
+        view === 'hours' ? ' seq-hours' : ''
+      }" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(
         label,
-      )}" title="${escapeHtml(label)}">${symbols}</span></td>`;
+      )}">${symbols}</span></td>`;
     })
     .join('');
 
@@ -178,6 +325,8 @@ function compactRowHtml(
   <td class="total-col percent ${percentClass(entry.percent)}">${escapeHtml(
     entry.percent,
   )}</td>
+  <td class="total-col hours-total${hours.unexcused > 0 ? ' is-unexcused' : ' is-zero'}">${hours.unexcused}</td>
+  <td class="total-col hours-total${hours.excused > 0 ? ' is-excused' : ' is-zero'}">${hours.excused}</td>
 </tr>`;
 }
 
@@ -192,8 +341,10 @@ export function buildCompactReportHtml({
   students,
   records,
   month,
+  view = 'symbols',
 }: CompactReportHtmlOptions): string {
   const data = buildReportData({ group, students, records });
+  const totalHours = missedHoursForRecords(data.records);
 
   const columns: { date: string; pairNumber: number }[] = [];
   const seen = new Set<string>();
@@ -216,26 +367,37 @@ export function buildCompactReportHtml({
   const headDays = days
     .map(
       (day) =>
-        `<th class="day-head"><span class="day-date">${escapeHtml(
+        `<th class="day-head" title="${day.pairs.length} ${
+          plural(day.pairs.length, 'пара', 'пары', 'пар')
+        } · ${day.hours} ч"><span class="day-date">${escapeHtml(
           formatDateShort(day.date),
-        )}</span><small>${escapeHtml(weekdayShort(day.date))}</small><em>${day.pairs.length} п.</em></th>`,
+        )}</span><small>${escapeHtml(weekdayShort(day.date))}</small><em>${
+          view === 'hours' ? `${day.hours} ч` : `${day.pairs.length} п.`
+        }</em></th>`,
     )
     .join('');
 
   const rows = data.entries
-    .map((entry) => compactRowHtml(entry, days, recordLookup))
+    .map((entry) => compactRowHtml(entry, days, recordLookup, view))
     .join('');
 
   const empty = rows
     ? rows
-    : `<tr><td class="empty" colspan="${days.length + 8}">За выбранный месяц нет отметок.</td></tr>`;
+    : `<tr><td class="empty" colspan="${days.length + 10}">За выбранный месяц нет отметок.</td></tr>`;
 
-  const legend = STATUS_ORDER.map(
-    (status) =>
-      `<span><b class="s-${status}">${escapeHtml(COMPACT_SYMBOLS[status])}</b>${escapeHtml(
-        STATUS_META[status].short,
-      )}</span>`,
-  ).join('');
+  const emptyLegend = '<span><b class="is-empty">—</b>нет отметки</span>';
+  const legend =
+    view === 'hours'
+      ? `<span><b class="s-present">+</b>был</span>
+      <span><b class="s-absent">2</b>неуваж. пропуск (часы)</span>
+      <span><b class="hours-badge">2</b>уваж. причина / болезнь (часы)</span>
+      ${emptyLegend}`
+      : `${STATUS_ORDER.map(
+          (status) =>
+            `<span><b class="s-${status}">${escapeHtml(COMPACT_SYMBOLS[status])}</b>${escapeHtml(
+              STATUS_META[status].short,
+            )}</span>`,
+        ).join('')}${emptyLegend}`;
 
   const title = `${group.name} — ${monthLabel(month)}`;
   const generated = formatDate(todayISO());
@@ -249,7 +411,7 @@ export function buildCompactReportHtml({
     'занятие',
     'занятия',
     'занятий',
-  )} · посещаемость ${data.overallPercent} · пропусков: ${data.absences}`;
+  )} · посещаемость ${data.overallPercent} · пропусков: ${data.absences} · часов пропущено: ${totalHours.total} (неуваж. ${totalHours.unexcused} · уваж. ${totalHours.excused})`;
 
   return `${String.fromCharCode(0xfeff)}<!doctype html>
 <html lang="ru">
@@ -351,7 +513,7 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
   font-size: 9px;
   font-weight: 700;
 }
-.row-summary { display: none; margin-top: 2px; color: var(--muted); font-size: 9.5px; font-weight: 600; }
+.row-summary { display: none; margin-top: 2px; color: var(--muted); font-size: 9.5px; font-weight: 600; line-height: 1.25; }
 .day-cell { padding: 5px 3px; }
 .seq {
   display: inline-flex;
@@ -367,14 +529,29 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
   line-height: 1;
   letter-spacing: -0.02em;
 }
+.seq-hours { gap: 3px; }
 .sym { display: inline-block; }
+.hours-token { display: inline-flex; align-items: center; justify-content: center; min-width: 12px; font-weight: 800; }
 .s-present { color: var(--green); }
 .s-absent { color: var(--red); }
 .s-sick { color: var(--amber); }
 .s-excused { color: var(--blue); }
 .s-late { color: #c2410c; }
+.hours-token.s-excused {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1.4px solid currentColor;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 1;
+}
 .is-empty { color: #94a3b8; font-weight: 500; }
 .total-col { min-width: 38px; background: #f8fafc; color: #334155; font-variant-numeric: tabular-nums; font-weight: 600; }
+.total-col.hours-total { min-width: 42px; }
+.hours-total.is-unexcused { color: var(--red); }
+.hours-total.is-excused { color: var(--blue); }
+.hours-total.is-zero { color: var(--muted); font-weight: 500; }
 .percent { color: var(--accent); font-weight: 800; }
 .percent.is-good { color: var(--green); }
 .percent.is-warn { color: var(--amber); }
@@ -382,6 +559,15 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; color: #475569; font-size: 11px; }
 .legend span { display: inline-flex; align-items: center; gap: 4px; }
 .legend b { display: inline-flex; justify-content: center; min-width: 12px; font-family: inherit; font-size: 12px; }
+.legend b.hours-badge {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border: 1.4px solid var(--blue);
+  border-radius: 999px;
+  color: var(--blue);
+  font-size: 10px;
+}
 .formula { margin: 6px 0 0; color: var(--muted); font-size: 10px; }
 @media (max-width: 639px) {
   body { padding: 8px; }
@@ -400,18 +586,38 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
   h1 { font-size: 16pt; }
   .summary { margin-bottom: 6px; padding: 5px 7px; font-size: 9px; }
   .table-wrap { overflow: visible; border-radius: 0; }
-  table { font-size: 8px; }
-  th, td { padding: 2px 3px; }
-  thead th { font-size: 7px; }
+  table { width: 100%; table-layout: fixed; font-size: 8px; }
+  th, td { padding: 2px 1.5px; }
+  thead th { font-size: 6.4px; white-space: nowrap; }
+  .name-head, .name-cell { width: 12%; }
+  .total-col { width: 3.2%; }
+  .total-col.hours-total { width: 3.8%; }
+  .day-head, .day-cell { width: auto; white-space: normal; }
+  .day-cell { padding: 1.5px 1px; }
   .day-head .day-date { font-size: 7.2px; }
   .day-head small, .day-head em { font-size: 6.5px; }
-  .name-cell { min-width: 0; padding: 2px 4px; font-size: 7.5px; }
+  .name-cell { min-width: 0; padding: 2px 3px; font-size: 7.2px; }
   .num { min-width: 0; height: auto; margin-right: 2px; padding: 0; background: transparent; font-size: 6.5px; }
   .seq { min-height: 0; padding: 0; font-size: 10px; }
+  .seq-hours { gap: 1.5px; }
+  .hours-token.s-excused {
+    min-width: 9px;
+    height: 9px;
+    padding: 0 2px;
+    border-width: 0.7px;
+    font-size: 6px;
+  }
   .total-col { display: table-cell; min-width: 0; font-size: 7px; }
   .row-summary { display: none; }
   .legend { margin-top: 5px; font-size: 8px; }
   .legend b { font-size: 9px; }
+  .legend b.hours-badge {
+    min-width: 9px;
+    height: 9px;
+    padding: 0 2px;
+    border-width: 0.7px;
+    font-size: 6px;
+  }
   .formula { font-size: 7.5px; }
   * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
 }
@@ -440,6 +646,8 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
           <th class="total-col">Уваж.</th>
           <th class="total-col">Опоздал</th>
           <th class="total-col">%</th>
+          <th class="total-col hours-total" title="Пропущено часов без уважительной причины">Неуваж., ч</th>
+          <th class="total-col hours-total" title="Пропущено часов по болезни и уважительной причине">Уваж., ч</th>
         </tr>
       </thead>
       <tbody>
@@ -447,8 +655,8 @@ thead th { background: var(--soft); color: #475569; font-size: 10px; font-weight
       </tbody>
     </table>
   </div>
-  <div class="legend">${legend}<span><b class="is-empty">—</b>нет отметки</span></div>
-  <p class="formula">% = (Есть + Опоздал) / Всего отмечено × 100</p>
+  <div class="legend">${legend}</div>
+  <p class="formula">% = (Есть + Опоздал) / Всего отмечено × 100 · Пара = 2 ч, классный час = 1 ч · в кружке — уважительная причина (болезнь или уваж.)</p>
 </div>
 </body>
 </html>`;

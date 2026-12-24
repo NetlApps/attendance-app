@@ -1,4 +1,5 @@
 import { STATUS_META, STATUS_ORDER } from './constants';
+import { missedHoursForRecords } from './missedHours';
 import { buildReportData, type ReportDataOptions } from './reportData';
 import {
   csvLine,
@@ -31,12 +32,15 @@ export function buildReportCsv({
 }: ReportCsvOptions): string {
   const data = buildReportData({ group, students, records });
   const pairColumns = data.pairNumbers.map((pairNumber) => slotName(pairNumber));
+  const totalHours = missedHoursForRecords(data.records);
 
   const lines: string[] = [];
   lines.push(csvLine(['Отчёт о посещаемости']));
   lines.push(csvLine(['Группа', group.name]));
   lines.push(csvLine([periodCaption, periodLabel]));
   lines.push(csvLine(['Сформировано', formatDate(todayISO())]));
+  lines.push(csvLine(['Пропущено часов (неуваж.)', totalHours.unexcused]));
+  lines.push(csvLine(['Пропущено часов (уваж.)', totalHours.excused]));
   lines.push('');
   lines.push(
     csvLine([
@@ -46,6 +50,8 @@ export function buildReportCsv({
       ...pairColumns,
       'Посещено',
       'Пропущено',
+      'Пропущено часов (неуваж.)',
+      'Пропущено часов (уваж.)',
       '%',
       'Комментарии',
     ]),
@@ -62,6 +68,8 @@ export function buildReportCsv({
           name,
           '—',
           ...pairColumns.map(() => '—'),
+          0,
+          0,
           0,
           0,
           '—',
@@ -81,6 +89,7 @@ export function buildReportCsv({
         (record) => record.status === 'present' || record.status === 'late',
       ).length;
       const missed = day.records.length - visited;
+      const hours = missedHoursForRecords(day.records);
       const percent =
         day.records.length > 0
           ? `${Math.round((visited / day.records.length) * 100)}%`
@@ -101,6 +110,8 @@ export function buildReportCsv({
           ...cells,
           visited,
           missed,
+          hours.unexcused,
+          hours.excused,
           percent,
           notes,
         ]),
@@ -114,6 +125,15 @@ export function buildReportCsv({
       'Обозначения',
       ...STATUS_ORDER.map((status) => STATUS_META[status].label),
       '— нет отметки',
+    ]),
+  );
+  lines.push(
+    csvLine([
+      'Часы',
+      'Пара = 2 ч',
+      'Классный час = 1 ч',
+      'Неуваж. = Не было',
+      'Уваж. = Болеет или Уважительная причина',
     ]),
   );
   lines.push(

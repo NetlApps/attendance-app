@@ -1,4 +1,5 @@
 import { STATUS_META, STATUS_ORDER } from '../constants';
+import { missedHoursForRecords } from '../missedHours';
 import type { Attendance, Group, Student } from '../types';
 import {
   comparePairNumbers,
@@ -72,6 +73,7 @@ export function ReportPrintSheet({
   const totalAbsences = totals.absent + totals.sick + totals.excused;
   const totalVisited = totals.present + totals.late;
   const totalPercent = formatPercent(totalVisited, scopedRecords.length);
+  const totalHours = missedHoursForRecords(scopedRecords);
 
   const rows = groupStudents
     .filter(
@@ -84,6 +86,7 @@ export function ReportPrintSheet({
       return {
         student,
         counts,
+        hours: missedHoursForRecords(studentRecords),
         total: studentRecords.length,
         percent: formatPercent(counts.present + counts.late, studentRecords.length),
       };
@@ -109,6 +112,10 @@ export function ReportPrintSheet({
         <span>
           Занятий отмечено: <strong>{columns.length}</strong>
         </span>
+        <span>
+          Пропущено часов: <strong>{totalHours.total} ч</strong> (неуваж.{' '}
+          {totalHours.unexcused} · уваж. {totalHours.excused})
+        </span>
       </div>
 
       <div className="report-table-wrap">
@@ -130,6 +137,12 @@ export function ReportPrintSheet({
               <th className="report-total-col">Уваж.</th>
               <th className="report-total-col">Опоздал</th>
               <th className="report-total-col">%</th>
+              <th className="report-total-col" title="Пропущено часов без уважительной причины">
+                Неуваж., ч
+              </th>
+              <th className="report-total-col" title="Пропущено часов по болезни и уважительной причине">
+                Уваж., ч
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -181,6 +194,20 @@ export function ReportPrintSheet({
                   <td className="report-total-col">{row.counts.excused}</td>
                   <td className="report-total-col">{row.counts.late}</td>
                   <td className="report-total-col report-percent">{row.percent}</td>
+                  <td
+                    className={`report-total-col report-hours-col${
+                      row.hours.unexcused > 0 ? ' cell-absent' : ' is-zero'
+                    }`}
+                  >
+                    {row.hours.unexcused}
+                  </td>
+                  <td
+                    className={`report-total-col report-hours-col${
+                      row.hours.excused > 0 ? ' cell-excused' : ' is-zero'
+                    }`}
+                  >
+                    {row.hours.excused}
+                  </td>
                 </tr>
               );
             })}
@@ -197,7 +224,8 @@ export function ReportPrintSheet({
         ))}
         <span className="muted">— нет отметки</span>
         <span className="muted">
-          % = (Есть + Опоздал) / Всего отмечено × 100
+          % = (Есть + Опоздал) / Всего отмечено × 100 · Пара = 2 ч, классный час = 1 ч ·
+          неуваж. — «Не было», уваж. — болезнь или уважительная причина
         </span>
       </div>
     </div>

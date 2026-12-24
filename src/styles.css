@@ -2634,6 +2634,21 @@ a {
   box-shadow: var(--shadow-sm);
 }
 
+@media (max-width: 430px) {
+  .report-view-label {
+    display: none;
+  }
+
+  .report-view-switch {
+    width: 100%;
+  }
+
+  .report-view-switch button {
+    flex: 1 1 0;
+    padding: 6px 8px;
+  }
+}
+
 .report-table-wrap {
   width: 100%;
   max-height: 72dvh;
@@ -2797,6 +2812,38 @@ a {
   font-weight: 500;
 }
 
+.report-hours-sequence {
+  gap: 3px;
+  font-family: inherit;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-hours-token {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 13px;
+  color: var(--status-strong, var(--muted));
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.report-hours-token.is-empty {
+  color: var(--muted-2);
+  font-weight: 500;
+}
+
+.report-hours-token.cell-excused {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font-size: 11.5px;
+}
+
 .report-compact-legend b {
   display: inline-flex;
   justify-content: center;
@@ -2806,19 +2853,50 @@ a {
   font-size: 12px;
 }
 
+.report-hours-legend b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 12px;
+  color: var(--status-strong, var(--text));
+  font-family: inherit;
+  font-size: 11.5px;
+}
+
+.report-hours-legend b.is-circle {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  border: 1.4px solid currentColor;
+  border-radius: 999px;
+  font-size: 10px;
+}
+
 .report-compact-summary {
   display: block;
   margin-top: 1px;
   color: var(--muted);
   font-size: 9.5px;
   font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 @media (max-width: 639px) {
   .report-table-compact .report-total-col {
     display: none;
+  }
+
+  /* Итоговые часы пропусков остаются справа даже на телефоне. */
+  .report-table-compact .report-total-col.report-hours-col {
+    display: table-cell;
+    min-width: 56px;
+    padding: 4px 5px;
+    font-size: 11px;
+  }
+
+  .report-table-compact .report-total-col.report-hours-col:last-child {
+    border-right: 0;
   }
 
   .report-table.report-table-compact tbody th.report-name-col {
@@ -2841,6 +2919,57 @@ a {
   min-width: 40px;
   background: var(--surface-2);
   font-variant-numeric: tabular-nums;
+}
+
+.report-total-col.report-hours-col {
+  min-width: 48px;
+  color: var(--status-strong, var(--text));
+  font-weight: 700;
+}
+
+.report-total-col.report-hours-col.is-zero {
+  color: var(--muted-2);
+  font-weight: 600;
+}
+
+.report-hours-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.report-hours-total > strong {
+  color: var(--text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-hours-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--status-border);
+  border-radius: 999px;
+  background: var(--status-soft);
+  color: var(--status-strong);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.report-hours-note {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .report-percent {
@@ -5399,6 +5528,34 @@ button.report-cell:active {
     margin: 7mm;
   }
 
+  /* Печать всегда в светлых цветах, даже если включена тёмная тема. */
+  :root,
+  :root[data-theme] {
+    color-scheme: light !important;
+    --bg: #fff;
+    --surface: #fff;
+    --surface-2: #f8fafc;
+    --surface-3: #f1f5f9;
+    --surface-hover: #f8fafc;
+    --text: #0f172a;
+    --muted: #475569;
+    --muted-2: #64748b;
+    --border: #cbd5e1;
+    --border-strong: #94a3b8;
+    --border-soft: #e2e8f0;
+    --card-border: #cbd5e1;
+    --accent: #4338ca;
+    --accent-strong: #4338ca;
+  }
+
+  /* В печати не анимируем смену темы: иначе тёмный фон может попасть в PDF. */
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+
   html,
   body {
     background: #fff !important;
@@ -5552,6 +5709,33 @@ button.report-cell:active {
     font-size: 8px;
   }
 
+  .report-hours-token {
+    min-width: 6px;
+    font-size: 8px;
+  }
+
+  .report-hours-token.cell-excused {
+    min-width: 9px;
+    height: 9px;
+    padding: 0 2px;
+    border-width: 0.6px;
+    font-size: 6px;
+  }
+
+  .report-table .report-total-col.report-hours-col {
+    min-width: 0;
+    padding: 0.5px 1px;
+    font-size: 6.8px;
+  }
+
+  .report-hours-legend b.is-circle {
+    min-width: 9px;
+    height: 9px;
+    padding: 0 2px;
+    border-width: 0.6px;
+    font-size: 6px;
+  }
+
   .report-table-compact .report-name-col {
     width: 118px;
     min-width: 0;
@@ -5577,6 +5761,7 @@ button.report-cell:active {
     overflow: visible;
     border: 1px solid #999;
     border-radius: 0;
+    background: #fff !important;
     box-shadow: none;
   }
 
