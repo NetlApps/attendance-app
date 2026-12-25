@@ -22,6 +22,7 @@ import {
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
+import { SlidingSegmented } from '../components/SlidingSegmented';
 import { StatusChip } from '../components/StatusChip';
 
 interface MarkSetupScreenProps {
@@ -222,24 +223,16 @@ export function MarkSetupScreen({
           <span className="field-label">Способ отметки</span>
           <span className="muted">запомним</span>
         </div>
-        <div className="mark-mode-switch" role="group" aria-label="Способ отметки">
-          <button
-            type="button"
-            className={`mark-mode-option${markingMode === 'single' ? ' is-active' : ''}`}
-            onClick={() => changeMarkingMode('single')}
-            aria-pressed={markingMode === 'single'}
-          >
-            По одному
-          </button>
-          <button
-            type="button"
-            className={`mark-mode-option${markingMode === 'list' ? ' is-active' : ''}`}
-            onClick={() => changeMarkingMode('list')}
-            aria-pressed={markingMode === 'list'}
-          >
-            Списком
-          </button>
-        </div>
+        <SlidingSegmented
+          className="mark-mode-switch"
+          ariaLabel="Способ отметки"
+          value={markingMode}
+          onChange={changeMarkingMode}
+          options={[
+            { value: 'single', label: 'По одному' },
+            { value: 'list', label: 'Списком' },
+          ]}
+        />
       </section>
 
       <section className="card form-stack">

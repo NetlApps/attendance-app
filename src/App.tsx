@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -104,12 +105,15 @@ function hapticTick(): void {
 }
 
 interface NavCursorState {
-  visible: boolean;
-  snapping: boolean;
   x: number;
   y: number;
   width: number;
   height: number;
+  snapping: boolean;
+  pressed: boolean;
+  dragging: boolean;
+  stretching: number;
+  litIndex: number;
 }
 
 interface NavDragState {
@@ -120,21 +124,24 @@ interface NavDragState {
   active: boolean;
   moved: boolean;
   lastIndex: number;
+  lastX: number;
+  lastTime: number;
 }
 
-const HIDDEN_CURSOR: NavCursorState = {
-  visible: false,
-  snapping: false,
-  x: 0,
-  y: 0,
-  width: 52,
-  height: 52,
-};
+interface NavPoint {
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  overshoot: number;
+}
 
 /**
- * Нижнее меню с «жидким стеклянным» курсором.
- * Короткое нажатие работает как обычная кнопка, горизонтальный свайп
- * «листает» вкладки, а удержание включает перетаскивание курсора.
+ * Нижняя панель в стиле FLClash: плавающий стеклянный док и «линза»,
+ * которая перетекает к выбранной вкладке. Нажатие приподнимает линзу,
+ * перетаскивание ведёт её за пальцем с пружинным растяжением, а отпускание
+ * доводит до ближайшей вкладки с пружинным доводчиком.
  */
 function BottomNav({
   activeName,
@@ -146,10 +153,24 @@ function BottomNav({
   const navRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<NavDragState | null>(null);
   const longPressRef = useRef<number | null>(null);
-  const hideCursorRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
-  const [cursor, setCursor] = useState<NavCursorState>(HIDDEN_CURSOR);
-  const [dragging, setDragging] = useState(false);
+  const syncedRef = useRef(false);
+  const activeIndex = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.route.name === activeName),
+  );
+  const [settleId, setSettleId] = useState(0);
+  const [cursor, setCursor] = useState<NavCursorState>({
+    x: 0,
+    y: 0,
+    width: 64,
+    height: 54,
+    snapping: false,
+    pressed: false,
+    dragging: false,
+    stretching: 0,
+    litIndex: activeIndex,
+  });
 
   const clearLongPress = () => {
     if (longPressRef.current !== null) {
@@ -158,62 +179,18 @@ function BottomNav({
     }
   };
 
-  const clearHideCursor = () => {
-    if (hideCursorRef.current !== null) {
-      window.clearTimeout(hideCursorRef.current);
-      hideCursorRef.current = null;
-    }
+  const suppressNextClick = () => {
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 400);
   };
 
-  /**
-   * Положение курсора над вкладкой. При перетаскивании (`nearest`) вертикальный
-   * уход пальца игнорируется, а при отпускании за пределами меню берётся
-   * ближайшая по горизонтали вкладка — так свайп не «теряется».
-   */
-  const pointToCursor = (clientX: number, clientY: number, nearest = false) => {
+  const cursorForIndex = (index: number): NavPoint | null => {
     const nav = navRef.current;
     if (!nav) return null;
-    const navRect = nav.getBoundingClientRect();
-    const items = Array.from(
-      nav.querySelectorAll<HTMLButtonElement>('.bottom-nav-item'),
-    );
-    let index = -1;
-    let targetRect: DOMRect | null = null;
-    items.forEach((item, itemIndex) => {
-      const rect = item.getBoundingClientRect();
-      const insideX = clientX >= rect.left && clientX <= rect.right;
-      const insideY = clientY >= rect.top - 6 && clientY <= rect.bottom + 6;
-      if (insideX && (nearest || insideY)) {
-        index = itemIndex;
-        targetRect = rect;
-      }
-    });
-    if (nearest && index < 0) {
-      let bestDistance = Number.POSITIVE_INFINITY;
-      items.forEach((item, itemIndex) => {
-        const rect = item.getBoundingClientRect();
-        const distance = Math.abs(clientX - (rect.left + rect.width / 2));
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          index = itemIndex;
-          targetRect = rect;
-        }
-      });
-    }
-    const rect = targetRect as DOMRect | null;
-    return {
-      index,
-      x: (rect ? rect.left + rect.width / 2 : clientX) - navRect.left,
-      y: (rect ? rect.top + rect.height / 2 : clientY) - navRect.top,
-      width: rect ? rect.width : 52,
-      height: rect ? rect.height : 52,
-    };
-  };
-
-  const cursorForIndex = (index: number) => {
-    const nav = navRef.current;
-    if (!nav) return null;
-    const item = nav.querySelectorAll<HTMLButtonElement>('.bottom-nav-item')[index];
+    const items = nav.querySelectorAll<HTMLButtonElement>('.bottom-nav-item');
+    const item = items[index];
     if (!item) return null;
     const navRect = nav.getBoundingClientRect();
     const rect = item.getBoundingClientRect();
@@ -223,24 +200,105 @@ function BottomNav({
       y: rect.top + rect.height / 2 - navRect.top,
       width: rect.width,
       height: rect.height,
+      overshoot: 0,
     };
   };
 
-  const startDragging = (drag: NavDragState, clientX: number, clientY: number) => {
-    if (drag.active) return;
-    drag.active = true;
-    clearLongPress();
-    setDragging(true);
-    const point = pointToCursor(clientX, clientY, true);
-    if (point) {
-      setCursor({
-        visible: true,
-        snapping: false,
+  /**
+   * Точка под пальцем: линза едет за указателем непрерывно между центрами
+   * вкладок (как _positionAt в NavigationDock), а за краями дока упирается.
+   */
+  const pointAt = (clientX: number): NavPoint | null => {
+    const nav = navRef.current;
+    if (!nav) return null;
+    const items = Array.from(
+      nav.querySelectorAll<HTMLButtonElement>('.bottom-nav-item'),
+    );
+    if (items.length === 0) return null;
+    const navRect = nav.getBoundingClientRect();
+    const rects = items.map((item) => item.getBoundingClientRect());
+    const centers = rects.map((rect) => rect.left + rect.width / 2 - navRect.left);
+    const rawX = clientX - navRect.left;
+    const first = centers[0];
+    const last = centers[centers.length - 1];
+    const x = Math.min(last, Math.max(first, rawX));
+    const overshoot = rawX < first ? rawX - first : rawX > last ? rawX - last : 0;
+    let index = 0;
+    let best = Number.POSITIVE_INFINITY;
+    centers.forEach((center, itemIndex) => {
+      const distance = Math.abs(center - rawX);
+      if (distance < best) {
+        best = distance;
+        index = itemIndex;
+      }
+    });
+    const rect = rects[index];
+    return {
+      index,
+      x,
+      y: rect.top + rect.height / 2 - navRect.top,
+      width: rect.width,
+      height: rect.height,
+      overshoot,
+    };
+  };
+
+  // Линза всегда стоит на активной вкладке; при смене раздела она
+  // перетекает туда с пружиной, при изменении размеров — встаёт на место.
+  useLayoutEffect(() => {
+    const sync = (animate: boolean) => {
+      const point = cursorForIndex(activeIndex);
+      if (!point) return;
+      setCursor((current) => ({
+        ...current,
         x: point.x,
         y: point.y,
         width: point.width,
         height: point.height,
-      });
+        snapping: animate,
+        pressed: false,
+        dragging: false,
+        stretching: 0,
+        litIndex: activeIndex,
+      }));
+    };
+    sync(syncedRef.current);
+    syncedRef.current = true;
+    const nav = navRef.current;
+    if (!nav) return;
+    const observer = new ResizeObserver(() => sync(false));
+    observer.observe(nav);
+    let alive = true;
+    document.fonts?.ready.then(() => {
+      if (alive) sync(false);
+    });
+    return () => {
+      alive = false;
+      observer.disconnect();
+    };
+  }, [activeIndex]);
+
+  const startDragging = (drag: NavDragState, clientX: number) => {
+    if (drag.active) return;
+    drag.active = true;
+    clearLongPress();
+    const point = pointAt(clientX);
+    if (point) {
+      drag.lastIndex = point.index;
+      drag.lastX = clientX;
+      drag.lastTime = performance.now();
+      setCursor((current) => ({
+        ...current,
+        x: point.x,
+        y: point.y,
+        width: point.width,
+        height: point.height,
+        snapping: false,
+        pressed: true,
+        dragging: true,
+        stretching: 0,
+        litIndex: point.index,
+      }));
     }
     hapticTick();
   };
@@ -251,11 +309,9 @@ function BottomNav({
   ) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     clearLongPress();
-    clearHideCursor();
     suppressClickRef.current = false;
-    const target = event.currentTarget;
     try {
-      target.setPointerCapture(event.pointerId);
+      event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
       // Захват указателя не обязателен для работы нажатия.
     }
@@ -267,24 +323,29 @@ function BottomNav({
       active: false,
       moved: false,
       lastIndex: index,
+      lastX: event.clientX,
+      lastTime: performance.now(),
     };
-    // Пока курсор скрыт, переносим его на нажатую вкладку без анимации:
-    // иначе при следующем свайпе он будет «лететь» из старой позиции.
-    const startPoint = pointToCursor(event.clientX, event.clientY);
-    if (startPoint) {
-      setCursor({
-        visible: false,
-        snapping: false,
-        x: startPoint.x,
-        y: startPoint.y,
-        width: startPoint.width,
-        height: startPoint.height,
-      });
+    // Нажатие приподнимает линзу и подтягивает её к нажатой вкладке.
+    const point = cursorForIndex(index);
+    if (point) {
+      setCursor((current) => ({
+        ...current,
+        x: point.x,
+        y: point.y,
+        width: point.width,
+        height: point.height,
+        snapping: true,
+        pressed: true,
+        dragging: false,
+        stretching: 0,
+        litIndex: index,
+      }));
     }
     longPressRef.current = window.setTimeout(() => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
-      startDragging(drag, drag.startX, drag.startY);
+      startDragging(drag, drag.startX);
     }, 180);
   };
 
@@ -297,29 +358,42 @@ function BottomNav({
     if (!drag.active) {
       if (Math.hypot(dx, dy) > 9) clearLongPress();
       // Горизонтальный свайп по меню включает «листание» сразу, без удержания.
-      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+      if (Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy)) {
         drag.moved = true;
-        startDragging(drag, event.clientX, event.clientY);
+        startDragging(drag, event.clientX);
       } else {
         return;
       }
     }
 
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) drag.moved = true;
-    const point = pointToCursor(event.clientX, event.clientY, true);
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+    const point = pointAt(event.clientX);
     if (!point) return;
-    if (point.index >= 0 && point.index !== drag.lastIndex) {
+    const now = performance.now();
+    const dt = Math.max(8, now - drag.lastTime);
+    const velocity = (event.clientX - drag.lastX) / dt;
+    drag.lastX = event.clientX;
+    drag.lastTime = now;
+    if (point.index !== drag.lastIndex) {
       drag.lastIndex = point.index;
       hapticTick();
     }
-    setCursor({
-      visible: true,
-      snapping: false,
+    const stretching = Math.min(
+      0.085,
+      Math.abs(velocity) * 0.022 + Math.abs(point.overshoot) * 0.0018,
+    );
+    setCursor((current) => ({
+      ...current,
       x: point.x,
       y: point.y,
       width: point.width,
       height: point.height,
-    });
+      snapping: false,
+      pressed: true,
+      dragging: true,
+      stretching,
+      litIndex: point.index,
+    }));
   };
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -327,17 +401,36 @@ function BottomNav({
     clearLongPress();
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    if (!drag.active) return;
+
+    if (!drag.active) {
+      // Короткое нажатие: вкладка выбирается в момент отпускания, как в доке FLClash.
+      suppressNextClick();
+      const point = cursorForIndex(drag.startIndex);
+      setSettleId((id) => id + 1);
+      if (point) {
+        setCursor((current) => ({
+          ...current,
+          x: point.x,
+          y: point.y,
+          width: point.width,
+          height: point.height,
+          snapping: true,
+          pressed: false,
+          dragging: false,
+          stretching: 0,
+          litIndex: drag.startIndex,
+        }));
+      }
+      const tab = tabs[drag.startIndex];
+      if (tab) onSelect(tab.route);
+      if (drag.startIndex !== activeIndex) hapticTick();
+      return;
+    }
 
     event.preventDefault();
-    suppressClickRef.current = true;
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 400);
-    setDragging(false);
-
+    suppressNextClick();
     const dx = event.clientX - drag.startX;
-    const releasePoint = pointToCursor(event.clientX, event.clientY, true);
+    const releasePoint = pointAt(event.clientX);
     let targetIndex = releasePoint ? releasePoint.index : drag.startIndex;
     // Короткий «флик» в пределах одной вкладки листает на соседнюю.
     if (
@@ -353,31 +446,57 @@ function BottomNav({
     }
 
     const point = cursorForIndex(targetIndex);
+    setSettleId((id) => id + 1);
     if (point) {
-      const tab = tabs[targetIndex];
-      setCursor({
-        visible: true,
-        snapping: true,
+      setCursor((current) => ({
+        ...current,
         x: point.x,
         y: point.y,
         width: point.width,
         height: point.height,
-      });
-      hideCursorRef.current = window.setTimeout(() => {
-        setCursor((current) => ({ ...current, visible: false, snapping: false }));
-        hideCursorRef.current = null;
-      }, 380);
-      if (tab) onSelect(tab.route);
-    } else {
-      setCursor((current) => ({ ...current, visible: false, snapping: true }));
+        snapping: true,
+        pressed: false,
+        dragging: false,
+        stretching: 0,
+        litIndex: targetIndex,
+      }));
     }
+    if (targetIndex !== drag.startIndex) hapticTick();
+    const tab = tabs[targetIndex];
+    if (tab) onSelect(tab.route);
   };
 
   const handlePointerCancel = () => {
     clearLongPress();
     dragRef.current = null;
-    setDragging(false);
-    setCursor((current) => ({ ...current, visible: false, snapping: false }));
+    const point = cursorForIndex(activeIndex);
+    setCursor((current) => ({
+      ...current,
+      ...(point ?? {}),
+      snapping: true,
+      pressed: false,
+      dragging: false,
+      stretching: 0,
+      litIndex: activeIndex,
+    }));
+  };
+
+  const moveLensTo = (index: number, animate = true) => {
+    const point = cursorForIndex(index);
+    setSettleId((id) => id + 1);
+    if (!point) return;
+    setCursor((current) => ({
+      ...current,
+      x: point.x,
+      y: point.y,
+      width: point.width,
+      height: point.height,
+      snapping: animate,
+      pressed: false,
+      dragging: false,
+      stretching: 0,
+      litIndex: index,
+    }));
   };
 
   const cursorStyle = {
@@ -385,28 +504,37 @@ function BottomNav({
     '--cursor-y': `${cursor.y}px`,
     '--cursor-w': `${cursor.width}px`,
     '--cursor-h': `${cursor.height}px`,
+    '--lens-sx': `${1 + cursor.stretching}`,
+    '--lens-sy': `${1 - cursor.stretching * 0.55}`,
   } as CSSProperties;
 
   return (
     <nav
       ref={navRef}
-      className={`bottom-nav no-print${dragging ? ' is-dragging' : ''}`}
+      className={`bottom-nav no-print${cursor.dragging ? ' is-dragging' : ''}${
+        cursor.pressed ? ' is-pressing' : ''
+      }`}
       aria-label="Основная навигация"
       onContextMenu={(event) => event.preventDefault()}
     >
       {tabs.map((tab, index) => {
         const active = activeName === tab.route.name;
+        const lit = cursor.litIndex === index;
         return (
           <button
             key={tab.label}
             type="button"
-            className={`bottom-nav-item${active ? ' is-active' : ''}`}
+            className={`bottom-nav-item${active ? ' is-active' : ''}${
+              lit ? ' is-lit' : ''
+            }`}
             onClick={(event) => {
               if (suppressClickRef.current) {
                 event.preventDefault();
                 event.stopPropagation();
                 return;
               }
+              // Клавиатура, программы и вспомогательные технологии.
+              moveLensTo(index);
               onSelect(tab.route);
             }}
             onPointerDown={(event) => handlePointerDown(event, index)}
@@ -415,20 +543,24 @@ function BottomNav({
             onPointerCancel={handlePointerCancel}
             aria-current={active ? 'page' : undefined}
           >
-            <Icon name={tab.icon} size={22} />
+            <Icon name={tab.icon} size={24} />
             <span>{tab.label}</span>
           </button>
         );
       })}
       <div
-        className={`nav-cursor${cursor.visible ? ' is-visible' : ''}${
-          cursor.snapping ? ' is-snapping' : ''
+        className={`nav-cursor is-visible${cursor.snapping ? ' is-snapping' : ''}${
+          cursor.pressed ? ' is-pressed' : ''
+        }${cursor.dragging ? ' is-dragging' : ''}${
+          settleId > 0 ? ' is-settling' : ''
         }`}
         style={cursorStyle}
         aria-hidden="true"
       >
-        <span className="nav-cursor-glow" />
-        <span className="nav-cursor-shine" />
+        <span key={settleId} className="nav-cursor-lens">
+          <span className="nav-cursor-glow" />
+          <span className="nav-cursor-shine" />
+        </span>
       </div>
     </nav>
   );

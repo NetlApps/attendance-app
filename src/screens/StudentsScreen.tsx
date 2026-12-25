@@ -6,6 +6,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
+import { SlidingSegmented } from '../components/SlidingSegmented';
 
 interface StudentsScreenProps {
   onGroups: () => void;
@@ -436,22 +437,16 @@ function AddStudentsModal({
         </div>
       }
     >
-      <div className="segmented">
-        <button
-          type="button"
-          className={mode === 'one' ? 'is-active' : ''}
-          onClick={() => setMode('one')}
-        >
-          Один студент
-        </button>
-        <button
-          type="button"
-          className={mode === 'many' ? 'is-active' : ''}
-          onClick={() => setMode('many')}
-        >
-          Списком
-        </button>
-      </div>
+      <SlidingSegmented
+        className="segmented"
+        ariaLabel="Способ добавления"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { value: 'one', label: 'Один студент' },
+          { value: 'many', label: 'Списком' },
+        ]}
+      />
 
       {mode === 'one' ? (
         <label className="field">

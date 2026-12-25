@@ -44,6 +44,7 @@ import {
   type AbsenceEntry,
 } from '../components/ReportAttendanceModal';
 import { ReportStudentDetail } from '../components/ReportStudentDetail';
+import { SlidingSegmented } from '../components/SlidingSegmented';
 import { StatusChip } from '../components/StatusChip';
 
 interface ReportsScreenProps {
@@ -448,25 +449,17 @@ export function ReportsScreen({ onMark, onGroups }: ReportsScreenProps) {
 
           <div className="report-view-bar no-print">
             <span className="report-view-label">Вид отчёта</span>
-            <div className="report-view-switch" role="group" aria-label="Вид отчёта">
-              {(
-                [
-                  ['pairs', 'По парам'],
-                  ['symbols', 'Символы'],
-                  ['hours', 'Часы'],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={reportView === value ? 'is-active' : ''}
-                  aria-pressed={reportView === value}
-                  onClick={() => setReportView(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SlidingSegmented
+              className="report-view-switch"
+              ariaLabel="Вид отчёта"
+              value={reportView}
+              onChange={setReportView}
+              options={[
+                { value: 'pairs', label: 'По парам' },
+                { value: 'symbols', label: 'Символы' },
+                { value: 'hours', label: 'Часы' },
+              ]}
+            />
           </div>
 
           <div className="report-table-wrap">
