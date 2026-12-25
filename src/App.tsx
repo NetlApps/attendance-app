@@ -9,6 +9,8 @@ import {
 } from 'react';
 import { useApp } from './store';
 import { runViewTransition } from './viewTransition';
+import { Spring1D, springDampingRatio, springDurationBounce } from './spring';
+import { installPressEffect } from './pressEffect';
 import { saveNativeBackupNow } from './storage';
 import { runTopBackHandler } from './backHandler';
 import { nextPairNumber, todayISO } from './utils';
@@ -151,26 +153,296 @@ function BottomNav({
   onSelect: (route: Route) => void;
 }) {
   const navRef = useRef<HTMLElement | null>(null);
-  const dragRef = useRef<NavDragState | null>(null);
+  const cursorRef = useRef<HTMLDivElement | null>(null);
+  const lensRef = useRef<HTMLSpanElement | null>(null);
+  const glowRef = useRef<HTMLSpanElement | null>(null);
+  const dragRef = useRef<
+    | (NavDragState & {
+        lastVx: number;
+        liftValue: number;
+      })
+    | null
+  >(null);
   const longPressRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   const syncedRef = useRef(false);
-  const activeIndex = Math.max(
-    0,
-    tabs.findIndex((tab) => tab.route.name === activeName),
-  );
-  const [settleId, setSettleId] = useState(0);
-  const [cursor, setCursor] = useState<NavCursorState>({
-    x: 0,
-    y: 0,
-    width: 64,
-    height: 54,
-    snapping: false,
-    pressed: false,
-    dragging: false,
-    stretching: 0,
-    litIndex: activeIndex,
-  });
+  const layoutRef = useRef({ centers: [] as number[], widths: [] as number[], heights: [] as number[], ys: [] as number[] });
+
+  const activeIndex = Math.max(0, tabs.findIndex((tab) => tab.route.name === activeName));
+  const [litIndex, setLitIndex] = useState(activeIndex);
+  const litRef = useRef(activeIndex);
+  const activeRef = useRef(activeIndex);
+  activeRef.current = activeIndex;
+
+  // Пружины как в prism_ui/lib/navigation_dock.dart (one-to-one).
+  const TRACK = springDurationBounce(120, 0);
+  const PRESS = springDampingRatio(1, 311, 0.593);
+  const FOLLOW = springDampingRatio(1, 1024, 0.9);
+  const LIFT = springDurationBounce(250, 0);
+  const TRAVEL = springDurationBounce(400, 0.15);
+  const JELLY_SPRING = springDampingRatio(1, 100, 0.4);
+  const PRESS_RELEASE = PRESS;
+  const GLOW_IN = springDurationBounce(100, 0);
+  const GLOW_OUT = springDurationBounce(500, 0);
+
+  const LENS_GROWTH = 8;
+  const LENS_MAGNIFY = 0.16;
+  const LIFT_SNAP = 0.975;
+  const LIFT_RELEASE_DIST = 0.04;
+  const JELLY_SPEED = 3;
+  const JELLY_STRETCH = 0.2;
+  const JELLY_BRAKE = 25;
+  const JELLY_SQUASH = 0.15;
+  const JELLY_ASPECT = 1.4;
+  const PULL_LIMIT_RATIO = 7 / 32;
+  const PULL_STRETCH = 0.5;
+  const PRESS_GROWTH = 1 / 8;
+  const MAX_PRESS_GROWTH = 16;
+  const OVERDRAG = 0.35;
+  const FLING_PROJECTION = 0.1; // seconds
+
+  const springsRef = useRef<{
+    lens: Spring1D;
+    lift: Spring1D;
+    stretch: Spring1D;
+    jelly: Spring1D;
+    swell: Spring1D;
+    glow: Spring1D;
+  } | null>(null);
+  const droppingRef = useRef(false);
+  const pointerRef = useRef<number | null>(null);
+
+  const setLit = (index: number) => {
+    if (litRef.current === index) return;
+    litRef.current = index;
+    setLitIndex(index);
+  };
+
+  const getLayout = () => {
+    const nav = navRef.current;
+    if (!nav) return null;
+    const items = Array.from(nav.querySelectorAll<HTMLButtonElement>('.bottom-nav-item'));
+    if (items.length === 0) return null;
+    const navRect = nav.getBoundingClientRect();
+    const centers: number[] = [];
+    const widths: number[] = [];
+    const heights: number[] = [];
+    const ys: number[] = [];
+    for (const item of items) {
+      const r = item.getBoundingClientRect();
+      centers.push(r.left + r.width / 2 - navRect.left);
+      widths.push(r.width);
+      heights.push(r.height);
+      ys.push(r.top + r.height / 2 - navRect.top);
+    }
+    const layout = { centers, widths, heights, ys };
+    layoutRef.current = layout;
+    return layout;
+  };
+
+  const layoutOrRead = () => getLayout() ?? (layoutRef.current.centers.length ? layoutRef.current : null);
+
+  const clampIndex = (v: number) => Math.min(tabs.length - 1, Math.max(0, v));
+
+  const centerAt = (pos: number, centers: number[]) => {
+    if (centers.length === 0) return 0;
+    if (centers.length === 1) return centers[0] + pos * 1;
+    const i = Math.floor(Math.min(centers.length - 2, Math.max(0, pos)));
+    const t = pos - i;
+    return centers[i] + (centers[i + 1] - centers[i]) * t;
+  };
+
+  const indexAtPosition = (pos: number) => clampIndex(Math.round(pos));
+
+  const positionAtX = (clientX: number) => {
+    const nav = navRef.current;
+    const layout = layoutOrRead();
+    if (!nav || !layout || layout.centers.length === 0) return null;
+    const navRect = nav.getBoundingClientRect();
+    const centers = layout.centers;
+    const rawX = clientX - navRect.left;
+    const first = centers[0];
+    const last = centers[centers.length - 1];
+    const x = Math.min(last, Math.max(first, rawX));
+    const overshoot = rawX < first ? rawX - first : rawX > last ? rawX - last : 0;
+    // index as float by segment
+    let pos = 0;
+    if (centers.length === 1) pos = 0;
+    else if (rawX <= first) pos = (rawX - first) / Math.max(1, centers[1] - first);
+    else if (rawX >= last) pos = (centers.length - 1) + (rawX - last) / Math.max(1, last - centers[centers.length - 2]);
+    else {
+      let i = 0;
+      while (i < centers.length - 2 && rawX > centers[i + 1]) i++;
+      pos = i + (rawX - centers[i]) / Math.max(1, centers[i + 1] - centers[i]);
+    }
+    // clamp to overdrag
+    let clampedPos = pos;
+    if (pos < 0) clampedPos = -rubberBand(-pos, OVERDRAG);
+    if (pos > centers.length - 1) clampedPos = (centers.length - 1) + rubberBand(pos - (centers.length - 1), OVERDRAG);
+    const nearest = indexAtPosition(Math.min(centers.length - 1, Math.max(0, pos)));
+    return { pos: clampedPos, rawPos: pos, overshoot, nearest, x: rawX };
+  };
+
+  const rubberBand = (overshoot: number, limit: number) => {
+    const pull = 1 - 1 / ((Math.abs(overshoot) * 0.55) / limit + 1);
+    return limit * pull * Math.sign(overshoot);
+  };
+
+  const saturate = (value: number) => 1 - 2 / (Math.exp(2 * value) + 1);
+
+  const applyFrame = () => {
+    const nav = navRef.current;
+    const cursor = cursorRef.current;
+    const lens = lensRef.current;
+    const glow = glowRef.current;
+    const springs = springsRef.current;
+    const layout = layoutRef.current;
+    if (!nav || !cursor || !lens || !springs || layout.centers.length === 0) return;
+
+    const pos = springs.lens.value;
+    const lift = Math.max(0, Math.min(1, springs.lift.value));
+    const jelly = springs.jelly.value;
+    const stretch = springs.stretch.value; // px pull
+    const swell = Math.max(0, springs.swell.value);
+    const glowV = Math.max(0, Math.min(1, springs.glow.value));
+
+    const centers = layout.centers;
+    const widths = layout.widths;
+    const heights = layout.heights;
+    const ys = layout.ys;
+    const i = Math.floor(Math.min(centers.length - 2, Math.max(0, pos)));
+    const tpos = pos - i;
+    const cx = centers.length === 1 ? centers[0] : centers[i] + (centers[Math.min(i + 1, centers.length - 1)] - centers[i]) * Math.max(0, Math.min(1, tpos));
+    const cy = ys.length === 1 ? ys[0] : ys[i] + (ys[Math.min(i + 1, ys.length - 1)] - ys[i]) * Math.max(0, Math.min(1, tpos));
+    const baseW = widths.length === 1 ? widths[0] : widths[i] + (widths[Math.min(i + 1, widths.length - 1)] - widths[i]) * Math.max(0, Math.min(1, tpos));
+    const baseH = heights.length === 1 ? heights[0] : heights[i] + (heights[Math.min(i + 1, heights.length - 1)] - heights[i]) * Math.max(0, Math.min(1, tpos));
+
+    const growth = LENS_GROWTH * 2 * lift;
+    const w = (baseW + growth) * (1 + jelly);
+    const h = (baseH + growth) * (1 - jelly * JELLY_ASPECT);
+
+    cursor.style.width = w.toFixed(2) + 'px';
+    cursor.style.height = h.toFixed(2) + 'px';
+    cursor.style.marginLeft = (-w / 2).toFixed(2) + 'px';
+    cursor.style.marginTop = (-h / 2).toFixed(2) + 'px';
+    cursor.style.transform = `translate3d(${cx.toFixed(2)}px,${cy.toFixed(2)}px,0)`;
+    cursor.style.opacity = '1';
+
+    // Содержимое внутри линзы чуть увеличивается при подъёме (как Prism lens magnify).
+    const magnify = 1 + LENS_MAGNIFY * lift;
+    lens.style.transform = `scale(${magnify.toFixed(4)})`;
+
+    // Свечение под пальцем (как glow в Prism: усиливается при нажатии).
+    if (glow) {
+      glow.style.opacity = String(Math.min(1, glowV * 0.9));
+      glow.style.transform = `scale(${(0.82 + 0.22 * glowV).toFixed(3)})`;
+    }
+
+    // Сжатие/растяжение всего дока при нажатии (ElasticPress из Prism).
+    const navRect = nav.getBoundingClientRect();
+    const side = Math.max(navRect.width, navRect.height);
+    const swellScale = 1 + swell * Math.min(PRESS_GROWTH * 2, MAX_PRESS_GROWTH / Math.max(1, side));
+    const scaleX = swellScale * (1 + Math.abs(stretch) / Math.max(1, navRect.width) * PULL_STRETCH);
+    const scaleY = swellScale; // горизонтальный pull
+    const pullX = stretch;
+    nav.style.transform = `translateX(-50%) translate(${pullX.toFixed(2)}px,0px) scale(${scaleX.toFixed(5)},${scaleY.toFixed(5)})`;
+    nav.style.transformOrigin = '50% 50%';
+
+    // Подсветка иконки под линзой.
+    const nearest = indexAtPosition(clampIndex(pos));
+    setLit(nearest);
+
+    // Jelly: цель зависит от скорости/торможения линзы (как _wobble() в Prism).
+    const velocity = springs.lens.velocity; // index units / sec
+    const braking = Math.max(0, -springs.lens.acceleration() * Math.sign(velocity || 1) * Math.sign(velocity));
+    const jellyTarget = JELLY_STRETCH * saturate(Math.abs(velocity) / JELLY_SPEED) - JELLY_SQUASH * saturate(braking / JELLY_BRAKE);
+    const currentJellyTarget = springs.jelly.target;
+    if (Math.abs(jellyTarget - currentJellyTarget) > 0.0005 || (Math.abs(jellyTarget) < 0.001 && Math.abs(springs.jelly.value) > 0.001)) {
+      springs.jelly.springTo(jellyTarget, JELLY_SPRING);
+    }
+
+    // Отпускание лифта: после отпускания ждём, пока линза дошла и lift почти поднят.
+    if (droppingRef.current && pointerRef.current === null) {
+      const near = Math.abs(springs.lens.target - springs.lens.value) <= LIFT_RELEASE_DIST;
+      if (springs.lift.value >= LIFT_SNAP && near) {
+        droppingRef.current = false;
+        springs.lift.springTo(0, LIFT);
+      }
+    }
+  };
+
+  const ensureSprings = () => {
+    if (springsRef.current) return springsRef.current;
+    const make = (initial: number) => new Spring1D(initial, () => applyFrame());
+    springsRef.current = {
+      lens: make(activeIndex),
+      lift: make(0),
+      stretch: make(0),
+      jelly: make(0),
+      swell: make(0),
+      glow: make(0),
+    };
+    return springsRef.current;
+  };
+
+  useEffect(() => {
+    ensureSprings();
+    return () => {
+      const s = springsRef.current;
+      if (s) {
+        s.lens.dispose();
+        s.lift.dispose();
+        s.stretch.dispose();
+        s.jelly.dispose();
+        s.swell.dispose();
+        s.glow.dispose();
+      }
+      springsRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useLayoutEffect(() => {
+    const springs = ensureSprings();
+    const sync = (animate: boolean) => {
+      const layout = getLayout();
+      if (!layout) return;
+      const idx = clampIndex(activeIndex);
+      if (animate && syncedRef.current) {
+        springs.lens.springTo(idx, TRAVEL);
+      } else {
+        springs.lens.jumpTo(idx);
+        springs.jelly.jumpTo(0);
+        springs.stretch.jumpTo(0);
+      }
+      springs.lift.springTo(0, LIFT);
+      springs.swell.springTo(0, PRESS_RELEASE);
+      droppingRef.current = false;
+      setLit(idx);
+      applyFrame();
+    };
+    sync(syncedRef.current);
+    syncedRef.current = true;
+    const nav = navRef.current;
+    if (!nav) return;
+    const observer = new ResizeObserver(() => {
+      getLayout();
+      applyFrame();
+    });
+    observer.observe(nav);
+    let alive = true;
+    document.fonts?.ready.then(() => {
+      if (alive) {
+        getLayout();
+        applyFrame();
+      }
+    });
+    return () => {
+      alive = false;
+      observer.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIndex]);
 
   const clearLongPress = () => {
     if (longPressRef.current !== null) {
@@ -186,135 +458,76 @@ function BottomNav({
     }, 400);
   };
 
-  const cursorForIndex = (index: number): NavPoint | null => {
+  const setCursorClass = (dragging: boolean, pressing: boolean) => {
     const nav = navRef.current;
-    if (!nav) return null;
-    const items = nav.querySelectorAll<HTMLButtonElement>('.bottom-nav-item');
-    const item = items[index];
-    if (!item) return null;
-    const navRect = nav.getBoundingClientRect();
-    const rect = item.getBoundingClientRect();
-    return {
-      index,
-      x: rect.left + rect.width / 2 - navRect.left,
-      y: rect.top + rect.height / 2 - navRect.top,
-      width: rect.width,
-      height: rect.height,
-      overshoot: 0,
-    };
+    const cursor = cursorRef.current;
+    if (nav) {
+      nav.classList.toggle('is-dragging', dragging);
+      nav.classList.toggle('is-pressing', pressing);
+    }
+    if (cursor) {
+      cursor.classList.toggle('is-dragging', dragging);
+      cursor.classList.toggle('is-pressed', pressing);
+      cursor.classList.toggle('is-snapping', !dragging && !pressing);
+    }
   };
 
-  /**
-   * Точка под пальцем: линза едет за указателем непрерывно между центрами
-   * вкладок (как _positionAt в NavigationDock), а за краями дока упирается.
-   */
-  const pointAt = (clientX: number): NavPoint | null => {
-    const nav = navRef.current;
-    if (!nav) return null;
-    const items = Array.from(
-      nav.querySelectorAll<HTMLButtonElement>('.bottom-nav-item'),
-    );
-    if (items.length === 0) return null;
-    const navRect = nav.getBoundingClientRect();
-    const rects = items.map((item) => item.getBoundingClientRect());
-    const centers = rects.map((rect) => rect.left + rect.width / 2 - navRect.left);
-    const rawX = clientX - navRect.left;
-    const first = centers[0];
-    const last = centers[centers.length - 1];
-    const x = Math.min(last, Math.max(first, rawX));
-    const overshoot = rawX < first ? rawX - first : rawX > last ? rawX - last : 0;
-    let index = 0;
-    let best = Number.POSITIVE_INFINITY;
-    centers.forEach((center, itemIndex) => {
-      const distance = Math.abs(center - rawX);
-      if (distance < best) {
-        best = distance;
-        index = itemIndex;
-      }
-    });
-    const rect = rects[index];
-    return {
-      index,
-      x,
-      y: rect.top + rect.height / 2 - navRect.top,
-      width: rect.width,
-      height: rect.height,
-      overshoot,
-    };
+  const pressAt = (clientX: number, index: number) => {
+    const springs = ensureSprings();
+    getLayout();
+    droppingRef.current = false;
+    springs.swell.springTo(1, PRESS);
+    springs.lift.springTo(1, LIFT);
+    springs.lens.springTo(index, TRAVEL);
+    springs.glow.jumpTo(0);
+    springs.glow.springTo(1, GLOW_IN);
+
+    setLit(index);
+    setCursorClass(false, true);
   };
 
-  // Линза всегда стоит на активной вкладке; при смене раздела она
-  // перетекает туда с пружиной, при изменении размеров — встаёт на место.
-  useLayoutEffect(() => {
-    const sync = (animate: boolean) => {
-      const point = cursorForIndex(activeIndex);
-      if (!point) return;
-      setCursor((current) => ({
-        ...current,
-        x: point.x,
-        y: point.y,
-        width: point.width,
-        height: point.height,
-        snapping: animate,
-        pressed: false,
-        dragging: false,
-        stretching: 0,
-        litIndex: activeIndex,
-      }));
-    };
-    sync(syncedRef.current);
-    syncedRef.current = true;
+  const slideTo = (clientX: number) => {
+    const springs = ensureSprings();
     const nav = navRef.current;
-    if (!nav) return;
-    const observer = new ResizeObserver(() => sync(false));
-    observer.observe(nav);
-    let alive = true;
-    document.fonts?.ready.then(() => {
-      if (alive) sync(false);
-    });
-    return () => {
-      alive = false;
-      observer.disconnect();
-    };
-  }, [activeIndex]);
+    const info = positionAtX(clientX);
+    if (!info || !nav) return;
+    const navRect = nav.getBoundingClientRect();
+    const overshoot = info.x < 0 ? info.x : info.x > navRect.width ? info.x - navRect.width : 0;
+    const limit = navRect.width * PULL_LIMIT_RATIO;
+    const pull = rubberBand(overshoot, limit);
+    springs.stretch.springTo(pull, TRACK);
+    springs.lens.springTo(info.pos, FOLLOW);
+    const nearest = clampIndex(info.nearest);
+    const drag = dragRef.current;
+    if (drag && nearest !== drag.lastIndex) {
+      drag.lastIndex = nearest;
+      hapticTick();
+    }
 
-  const startDragging = (drag: NavDragState, clientX: number) => {
+    setLit(nearest);
+    setCursorClass(true, true);
+  };
+
+  const startDragging = (drag: NavDragState & { lastVx: number; liftValue: number }, clientX: number) => {
     if (drag.active) return;
     drag.active = true;
     clearLongPress();
-    const point = pointAt(clientX);
-    if (point) {
-      drag.lastIndex = point.index;
+    const info = positionAtX(clientX);
+    if (info) {
+      drag.lastIndex = clampIndex(info.nearest);
       drag.lastX = clientX;
       drag.lastTime = performance.now();
-      setCursor((current) => ({
-        ...current,
-        x: point.x,
-        y: point.y,
-        width: point.width,
-        height: point.height,
-        snapping: false,
-        pressed: true,
-        dragging: true,
-        stretching: 0,
-        litIndex: point.index,
-      }));
+      setLit(drag.lastIndex);
     }
+    setCursorClass(true, true);
     hapticTick();
   };
 
-  const handlePointerDown = (
-    event: ReactPointerEvent<HTMLButtonElement>,
-    index: number,
-  ) => {
+  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>, index: number) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     clearLongPress();
     suppressClickRef.current = false;
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // Захват указателя не обязателен для работы нажатия.
-    }
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -325,215 +538,149 @@ function BottomNav({
       lastIndex: index,
       lastX: event.clientX,
       lastTime: performance.now(),
+      lastVx: 0,
+      liftValue: 0,
     };
-    // Нажатие приподнимает линзу и подтягивает её к нажатой вкладке.
-    const point = cursorForIndex(index);
-    if (point) {
-      setCursor((current) => ({
-        ...current,
-        x: point.x,
-        y: point.y,
-        width: point.width,
-        height: point.height,
-        snapping: true,
-        pressed: true,
-        dragging: false,
-        stretching: 0,
-        litIndex: index,
-      }));
-    }
+    pointerRef.current = event.pointerId;
+    pressAt(event.clientX, index);
     longPressRef.current = window.setTimeout(() => {
-      const drag = dragRef.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      startDragging(drag, drag.startX);
+      const d = dragRef.current;
+      if (!d || d.pointerId !== event.pointerId) return;
+      startDragging(d, d.startX);
     }, 180);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
+    const d = dragRef.current;
+    if (!d || d.pointerId !== event.pointerId) return;
+    const dx = event.clientX - d.startX;
+    const dy = event.clientY - d.startY;
+    const now = performance.now();
+    const dt = Math.max(8, now - d.lastTime);
+    d.lastVx = (event.clientX - d.lastX) / dt * 1000; // px/sec
+    d.lastX = event.clientX;
+    d.lastTime = now;
 
-    if (!drag.active) {
+    if (!d.active) {
       if (Math.hypot(dx, dy) > 9) clearLongPress();
-      // Горизонтальный свайп по меню включает «листание» сразу, без удержания.
       if (Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy)) {
-        drag.moved = true;
-        startDragging(drag, event.clientX);
+        d.moved = true;
+        startDragging(d, event.clientX);
       } else {
         return;
       }
     }
-
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
-    const point = pointAt(event.clientX);
-    if (!point) return;
-    const now = performance.now();
-    const dt = Math.max(8, now - drag.lastTime);
-    const velocity = (event.clientX - drag.lastX) / dt;
-    drag.lastX = event.clientX;
-    drag.lastTime = now;
-    if (point.index !== drag.lastIndex) {
-      drag.lastIndex = point.index;
-      hapticTick();
-    }
-    const stretching = Math.min(
-      0.085,
-      Math.abs(velocity) * 0.022 + Math.abs(point.overshoot) * 0.0018,
-    );
-    setCursor((current) => ({
-      ...current,
-      x: point.x,
-      y: point.y,
-      width: point.width,
-      height: point.height,
-      snapping: false,
-      pressed: true,
-      dragging: true,
-      stretching,
-      litIndex: point.index,
-    }));
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
+    slideTo(event.clientX);
   };
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
+    const d = dragRef.current;
     clearLongPress();
-    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!d || d.pointerId !== event.pointerId) return;
     dragRef.current = null;
 
-    if (!drag.active) {
-      // Короткое нажатие: вкладка выбирается в момент отпускания, как в доке FLClash.
+    if (!d.active) {
+      // Короткое нажатие: выбираем на отпускании (как в Prism/FLClash).
       suppressNextClick();
-      const point = cursorForIndex(drag.startIndex);
-      setSettleId((id) => id + 1);
-      if (point) {
-        setCursor((current) => ({
-          ...current,
-          x: point.x,
-          y: point.y,
-          width: point.width,
-          height: point.height,
-          snapping: true,
-          pressed: false,
-          dragging: false,
-          stretching: 0,
-          litIndex: drag.startIndex,
-        }));
-      }
-      const tab = tabs[drag.startIndex];
+      const springs = ensureSprings();
+      springs.stretch.springTo(0, PRESS_RELEASE);
+      springs.lens.springTo(d.startIndex, TRAVEL);
+      springs.swell.springTo(0, PRESS_RELEASE);
+      springs.glow.springTo(0, GLOW_OUT);
+      droppingRef.current = true;
+      pointerRef.current = null;
+      setCursorClass(false, false);
+      const tab = tabs[d.startIndex];
       if (tab) onSelect(tab.route);
-      if (drag.startIndex !== activeIndex) hapticTick();
+      if (d.startIndex !== activeIndex) hapticTick();
       return;
     }
 
     event.preventDefault();
     suppressNextClick();
-    const dx = event.clientX - drag.startX;
-    const releasePoint = pointAt(event.clientX);
-    let targetIndex = releasePoint ? releasePoint.index : drag.startIndex;
-    // Короткий «флик» в пределах одной вкладки листает на соседнюю.
-    if (
-      drag.moved &&
-      drag.startIndex >= 0 &&
-      targetIndex === drag.startIndex &&
-      Math.abs(dx) >= 14
-    ) {
-      targetIndex = Math.min(
-        tabs.length - 1,
-        Math.max(0, drag.startIndex + (dx < 0 ? 1 : -1)),
-      );
+    const info = positionAtX(event.clientX);
+    const rawNearest = info ? clampIndex(info.nearest) : d.startIndex;
+    // вычисляем флик
+    const layout = layoutOrRead();
+    let target = rawNearest;
+    if (layout && d.moved && Math.abs(event.clientX - d.startX) >= 14 && rawNearest === d.startIndex) {
+      target = clampIndex(d.startIndex + ((event.clientX - d.startX) < 0 ? 1 : -1));
+    } else if (layout) {
+      // fling projection
+      const centers = layout.centers;
+      const springs = ensureSprings();
+      const pos = springs.lens.value;
+      const i = Math.floor(Math.min(centers.length - 2, Math.max(0, pos)));
+      const extent = centers.length > 1 ? Math.max(1, Math.abs(centers[Math.min(i + 1, centers.length - 1)] - centers[i])) : 1;
+      const velIndex = (d.lastVx / extent);
+      const lead = velIndex * FLING_PROJECTION;
+      const projected = Math.round(pos + lead);
+      target = clampIndex(Math.min(rawNearest + 1, Math.max(rawNearest - 1, projected)));
     }
-
-    const point = cursorForIndex(targetIndex);
-    setSettleId((id) => id + 1);
-    if (point) {
-      setCursor((current) => ({
-        ...current,
-        x: point.x,
-        y: point.y,
-        width: point.width,
-        height: point.height,
-        snapping: true,
-        pressed: false,
-        dragging: false,
-        stretching: 0,
-        litIndex: targetIndex,
-      }));
-    }
-    if (targetIndex !== drag.startIndex) hapticTick();
-    const tab = tabs[targetIndex];
+    const springs = ensureSprings();
+    springs.stretch.springTo(0, PRESS_RELEASE);
+    springs.lens.springTo(target, TRAVEL);
+    springs.swell.springTo(0, PRESS_RELEASE);
+    springs.glow.springTo(0, GLOW_OUT);
+    droppingRef.current = true;
+    pointerRef.current = null;
+    setCursorClass(false, false);
+    // Подсветка переключится естественно, когда линза «докрутится» (через applyFrame),
+    // чтобы не было рывка при резком перетягивании.
+    if (target !== d.startIndex) hapticTick();
+    const tab = tabs[target];
     if (tab) onSelect(tab.route);
   };
 
   const handlePointerCancel = () => {
     clearLongPress();
     dragRef.current = null;
-    const point = cursorForIndex(activeIndex);
-    setCursor((current) => ({
-      ...current,
-      ...(point ?? {}),
-      snapping: true,
-      pressed: false,
-      dragging: false,
-      stretching: 0,
-      litIndex: activeIndex,
-    }));
+    pointerRef.current = null;
+    const springs = ensureSprings();
+    springs.stretch.springTo(0, PRESS_RELEASE);
+    springs.lens.springTo(activeRef.current, TRAVEL);
+    springs.swell.springTo(0, PRESS_RELEASE);
+    springs.glow.springTo(0, GLOW_OUT);
+    droppingRef.current = true;
+    setCursorClass(false, false);
+    setLit(activeRef.current);
   };
 
-  const moveLensTo = (index: number, animate = true) => {
-    const point = cursorForIndex(index);
-    setSettleId((id) => id + 1);
-    if (!point) return;
-    setCursor((current) => ({
-      ...current,
-      x: point.x,
-      y: point.y,
-      width: point.width,
-      height: point.height,
-      snapping: animate,
-      pressed: false,
-      dragging: false,
-      stretching: 0,
-      litIndex: index,
-    }));
+  const moveLensTo = (index: number) => {
+    const springs = ensureSprings();
+    getLayout();
+    springs.lens.springTo(index, TRAVEL);
+    springs.stretch.springTo(0, PRESS_RELEASE);
+    springs.swell.springTo(0, PRESS_RELEASE);
+    springs.lift.springTo(0, LIFT);
+    springs.glow.springTo(0, GLOW_OUT);
+    droppingRef.current = false;
+    setLit(index);
+    setCursorClass(false, false);
   };
-
-  const cursorStyle = {
-    '--cursor-x': `${cursor.x}px`,
-    '--cursor-y': `${cursor.y}px`,
-    '--cursor-w': `${cursor.width}px`,
-    '--cursor-h': `${cursor.height}px`,
-    '--lens-sx': `${1 + cursor.stretching}`,
-    '--lens-sy': `${1 - cursor.stretching * 0.55}`,
-  } as CSSProperties;
 
   return (
     <nav
       ref={navRef}
-      className={`bottom-nav no-print${cursor.dragging ? ' is-dragging' : ''}${
-        cursor.pressed ? ' is-pressing' : ''
-      }`}
+      className="bottom-nav no-print"
       aria-label="Основная навигация"
       onContextMenu={(event) => event.preventDefault()}
     >
       {tabs.map((tab, index) => {
         const active = activeName === tab.route.name;
-        const lit = cursor.litIndex === index;
+        const lit = litIndex === index;
         return (
           <button
             key={tab.label}
             type="button"
-            className={`bottom-nav-item${active ? ' is-active' : ''}${
-              lit ? ' is-lit' : ''
-            }`}
+            className={`bottom-nav-item${active ? ' is-active' : ''}${lit ? ' is-lit' : ''}`}
             onClick={(event) => {
               if (suppressClickRef.current) {
                 event.preventDefault();
                 event.stopPropagation();
                 return;
               }
-              // Клавиатура, программы и вспомогательные технологии.
               moveLensTo(index);
               onSelect(tab.route);
             }}
@@ -548,17 +695,9 @@ function BottomNav({
           </button>
         );
       })}
-      <div
-        className={`nav-cursor is-visible${cursor.snapping ? ' is-snapping' : ''}${
-          cursor.pressed ? ' is-pressed' : ''
-        }${cursor.dragging ? ' is-dragging' : ''}${
-          settleId > 0 ? ' is-settling' : ''
-        }`}
-        style={cursorStyle}
-        aria-hidden="true"
-      >
-        <span key={settleId} className="nav-cursor-lens">
-          <span className="nav-cursor-glow" />
+      <div ref={cursorRef} className="nav-cursor is-visible" style={{ opacity: 0 }} aria-hidden="true">
+        <span ref={lensRef} className="nav-cursor-lens">
+          <span ref={glowRef} className="nav-cursor-glow" />
           <span className="nav-cursor-shine" />
         </span>
       </div>
@@ -1092,5 +1231,7 @@ function AppContent() {
 }
 
 export default function App() {
+  useEffect(() => installPressEffect(), []);
+
   return <AppContent />;
 }

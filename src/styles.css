@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   color-scheme: light;
   /* FLClash/prism-inspired Material 3 surfaces */
   --bg: #f6f3f6;
@@ -4832,7 +4832,7 @@ button.report-cell:active {
   }
 }
 
-/* «Линза» выбора: мягкая тональная подложка в покое и стекло при нажатии. */
+/* «Линза» выбора: позиция/размер/пружины двигаются JS (SpringSimulation как в Prism). */
 .nav-cursor {
   position: absolute;
   left: 0;
@@ -4845,34 +4845,12 @@ button.report-cell:active {
   transform: translate3d(var(--cursor-x, 0px), var(--cursor-y, 0px), 0);
   opacity: 0;
   pointer-events: none;
-  will-change: transform, width, height;
-  transition:
-    transform 120ms cubic-bezier(0.2, 0, 0, 1),
-    width 180ms cubic-bezier(0.2, 0, 0, 1),
-    height 180ms cubic-bezier(0.2, 0, 0, 1),
-    opacity 160ms ease;
+  will-change: transform, width, height, margin-left, margin-top;
+  transition: opacity 160ms ease;
 }
 
 .nav-cursor.is-visible {
   opacity: 1;
-}
-
-/* Доводка к вкладке: пружина с лёгким перелётом (travelSpring 400 мс). */
-.nav-cursor.is-snapping {
-  transition:
-    transform 440ms cubic-bezier(0.26, 1.24, 0.42, 1),
-    width 300ms cubic-bezier(0.26, 1.24, 0.42, 1),
-    height 300ms cubic-bezier(0.26, 1.24, 0.42, 1),
-    opacity 200ms ease;
-}
-
-/* Ведение пальцем: линза следует за указателем почти без задержки. */
-.nav-cursor.is-dragging {
-  transition:
-    transform 90ms cubic-bezier(0.2, 0, 0, 1),
-    width 150ms cubic-bezier(0.2, 0, 0, 1),
-    height 150ms cubic-bezier(0.2, 0, 0, 1),
-    opacity 150ms ease;
 }
 
 .nav-cursor-lens {
@@ -4880,19 +4858,9 @@ button.report-cell:active {
   inset: 0;
   display: block;
   border-radius: 999px;
-  transform: scale(var(--lens-sx, 1), var(--lens-sy, 1));
+  transform: scale(1);
   transform-origin: 50% 50%;
-  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
   will-change: transform;
-}
-
-.nav-cursor.is-pressed .nav-cursor-lens {
-  transform: scale(calc(var(--lens-sx, 1) * 1.07), calc(var(--lens-sy, 1) * 1.085));
-  transition: transform 200ms cubic-bezier(0.3, 1.5, 0.5, 1);
-}
-
-.nav-cursor.is-settling:not(.is-dragging):not(.is-pressed) .nav-cursor-lens {
-  animation: navLensSettle 520ms cubic-bezier(0.3, 1.3, 0.5, 1) both;
 }
 
 .nav-cursor-glow {
@@ -4903,9 +4871,7 @@ button.report-cell:active {
   filter: blur(10px);
   opacity: 0;
   transform: scale(0.8);
-  transition:
-    opacity 240ms ease,
-    transform 260ms cubic-bezier(0.2, 0, 0, 1);
+  will-change: opacity, transform;
 }
 
 .nav-cursor.is-pressed .nav-cursor-glow,
@@ -4965,20 +4931,6 @@ button.report-cell:active {
     0 2px 5px var(--nav-shadow-soft);
 }
 
-@keyframes navLensSettle {
-  0% {
-    transform: scale(1, 1);
-  }
-  30% {
-    transform: scale(1.06, 0.95);
-  }
-  62% {
-    transform: scale(0.98, 1.025);
-  }
-  100% {
-    transform: scale(1, 1);
-  }
-}
 
 /* ---------- Напоминание ---------- */
 
@@ -5456,111 +5408,83 @@ button.report-cell:active {
   }
 }
 
-/* ---------- Переходы между экранами: параметры UniStore ---------- */
+/* ---------- Переход экранов: плавное раскрытие из точки (нижняя панель / навигация) ---------- */
 
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  transform-origin: var(--vt-x, 50%) var(--vt-y, 50%);
-  will-change: transform, opacity;
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 /*
- * Вперёд: новый экран — fade 220 мс + scale 0.82→1 за 340 мс,
- * старый — fade 140 мс + scale 1→0.97 за 220 мс.
- * Назад: новый экран — fade 200 мс + scale 0.86→1 за 320 мс,
- * старый — fade 150 мс + scale 1→0.92 за 240 мс.
- * Тема: мягкое перекрытие за 460 мс.
- * Кривая FastOutSlowInEasing из Compose: cubic-bezier(0.4, 0, 0.2, 1).
+ * Открытие (вперёд / таб нижней панели): новый экран плавно раскрывается
+ * кругом из точки нажатия и постепенно занимает весь экран.
+ * Закрытие (назад): текущий экран плавно сжимается обратно в точку.
  */
 ::view-transition-old(root) {
-  z-index: 0;
-  animation:
-    vt-fade-out 140ms cubic-bezier(0.4, 0, 0.2, 1) both,
-    vt-scale-out 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  z-index: 1;
 }
 
 ::view-transition-new(root) {
-  z-index: 1;
-  animation:
-    vt-fade-in 220ms cubic-bezier(0.4, 0, 0.2, 1) both,
-    vt-scale-in 340ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  z-index: 2;
+  animation: vt-reveal-in 520ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
 }
 
 :root[data-vt-direction='back']::view-transition-old(root) {
   z-index: 2;
-  animation:
-    vt-fade-out 150ms cubic-bezier(0.4, 0, 0.2, 1) both,
-    vt-scale-out-back 240ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: vt-reveal-out 420ms cubic-bezier(0.4, 0, 0.8, 0.2) both;
 }
 
 :root[data-vt-direction='back']::view-transition-new(root) {
   z-index: 1;
-  animation:
-    vt-fade-in 200ms cubic-bezier(0.4, 0, 0.2, 1) both,
-    vt-scale-in-back 320ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: vt-fade-in-soft 320ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 :root[data-vt-direction='theme']::view-transition-old(root) {
-  z-index: 0;
-  animation: vt-fade-out 460ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  z-index: 1;
+  animation: none;
 }
 
 :root[data-vt-direction='theme']::view-transition-new(root) {
-  z-index: 1;
-  animation: vt-fade-in 460ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  z-index: 2;
+  animation: vt-theme-reveal 560ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
 }
 
-@keyframes vt-fade-in {
+@keyframes vt-reveal-in {
   from {
-    opacity: 0;
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--vt-r-end, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+}
+
+@keyframes vt-reveal-out {
+  from {
+    clip-path: circle(var(--vt-r-end, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
+    opacity: 1;
+  }
+  to {
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+    opacity: 0.96;
+  }
+}
+
+@keyframes vt-fade-in-soft {
+  from {
+    opacity: 0.92;
   }
   to {
     opacity: 1;
   }
 }
 
-@keyframes vt-fade-out {
+@keyframes vt-theme-reveal {
   from {
-    opacity: 1;
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
   }
   to {
-    opacity: 0;
-  }
-}
-
-@keyframes vt-scale-in {
-  from {
-    transform: scale(0.82);
-  }
-  to {
-    transform: scale(1);
-  }
-}
-
-@keyframes vt-scale-in-back {
-  from {
-    transform: scale(0.86);
-  }
-  to {
-    transform: scale(1);
-  }
-}
-
-@keyframes vt-scale-out {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(0.97);
-  }
-}
-
-@keyframes vt-scale-out-back {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(0.92);
+    clip-path: circle(var(--vt-r-end, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
   }
 }
 

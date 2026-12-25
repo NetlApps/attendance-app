@@ -62,8 +62,14 @@ export function runViewTransition(
 
   const point = origin ?? fallbackOrigin();
   const root = document.documentElement;
+  // Радиус до самого дальнего угла — чтобы круг точно накрыл весь экран.
+  const maxX = Math.max(point.x, window.innerWidth - point.x);
+  const maxY = Math.max(point.y, window.innerHeight - point.y);
+  const endRadius = Math.hypot(maxX, maxY);
+
   root.style.setProperty('--vt-x', `${point.x}px`);
   root.style.setProperty('--vt-y', `${point.y}px`);
+  root.style.setProperty('--vt-r-end', `${Math.ceil(endRadius)}px`);
   root.dataset.vtDirection = direction;
 
   const transition = startViewTransition.call(document, () => {
@@ -72,6 +78,7 @@ export function runViewTransition(
   transition.finished.finally(() => {
     root.style.removeProperty('--vt-x');
     root.style.removeProperty('--vt-y');
+    root.style.removeProperty('--vt-r-end');
     delete root.dataset.vtDirection;
   });
 }
