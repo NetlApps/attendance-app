@@ -371,16 +371,25 @@ function BottomNav({
     }
   };
 
+    const frameRef = useRef(0);
+  const scheduleApply = () => {
+    if (frameRef.current) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = 0;
+      applyFrame();
+    });
+  };
+
   const ensureSprings = () => {
     if (springsRef.current) return springsRef.current;
-    const make = (initial: number) => new Spring1D(initial, () => applyFrame());
+    const mk = (v: number) => new Spring1D(v, scheduleApply);
     springsRef.current = {
-      lens: make(activeIndex),
-      lift: make(0),
-      stretch: make(0),
-      jelly: make(0),
-      swell: make(0),
-      glow: make(0),
+      lens: mk(activeIndex),
+      lift: mk(0),
+      stretch: mk(0),
+      jelly: mk(0),
+      swell: mk(0),
+      glow: mk(0),
     };
     return springsRef.current;
   };
@@ -397,6 +406,8 @@ function BottomNav({
         s.swell.dispose();
         s.glow.dispose();
       }
+      if (frameRef.current) cancelAnimationFrame(frameRef.current);
+      frameRef.current = 0;
       springsRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
