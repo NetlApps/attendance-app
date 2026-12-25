@@ -4,7 +4,7 @@ import { Spring1D, springDampingRatio, springDurationBounce } from './spring';
  * Глобальный пружинный press-эффект в стиле Prism ElasticPress.
  * Даёт «живое» нажатие кнопкам/карточкам: рост под пальцем + пружинный возврат.
  */
-const PRESS = springDampingRatio(1, 311, 0.593);
+const PRESS = springDampingRatio(1, 420, 0.72);
 const TRACK = springDurationBounce(120, 0);
 const PRESS_GROWTH = 1 / 8;
 const MAX_PRESS_GROWTH = 16;
@@ -31,6 +31,8 @@ type Active = {
   pointerId: number;
   originX: number;
   originY: number;
+  width: number;
+  height: number;
   lift: Spring1D;
   pullX: Spring1D;
   pullY: Spring1D;
@@ -42,54 +44,53 @@ type Active = {
 
 let active: Active | null = null;
 
-function growthFor(el: HTMLElement) {
-  const rect = el.getBoundingClientRect();
-  const side = Math.max(rect.width, rect.height);
-  return Math.min(PRESS_GROWTH * 2, MAX_PRESS_GROWTH / Math.max(1, side));
-}
-
 function rubberBand(overshoot: number, limit: number) {
   const pull = 1 - 1 / ((Math.abs(overshoot) * 0.55) / limit + 1);
   return limit * pull * Math.sign(overshoot);
 }
 
-function apply(el: HTMLElement, lift: number, pullX: number, pullY: number) {
-  const rect = el.getBoundingClientRect();
-  const g = Math.min(PRESS_GROWTH * 2, MAX_PRESS_GROWTH / Math.max(1, Math.max(rect.width, rect.height)));
+function applyFrame() {
+  if (!active) return;
+  const lift = Math.max(0, active.lift.value);
+  const pullX = active.pullX.value;
+  const pullY = active.pullY.value;
+  const { width, height } = active;
+  const g = Math.min(PRESS_GROWTH * 2, MAX_PRESS_GROWTH / Math.max(1, Math.max(width, height)));
   const swell = 1 + lift * g;
-  const sx = swell * (1 + Math.abs(pullX) / Math.max(1, rect.width) * PULL_STRETCH);
-  const sy = swell * (1 + Math.abs(pullY) / Math.max(1, rect.height) * PULL_STRETCH);
-  el.style.transform = `translate(${pullX.toFixed(2)}px,${pullY.toFixed(2)}px) scale(${sx.toFixed(5)},${sy.toFixed(5)})`;
-  el.style.transition = 'none';
+  const sx = swell * (1 + Math.abs(pullX) / Math.max(1, width) * PULL_STRETCH);
+  const sy = swell * (1 + Math.abs(pullY) / Math.max(1, height) * PULL_STRETCH);
+  active.el.style.transform = `translate(${pullX.toFixed(2)}px,${pullY.toFixed(2)}px) scale(${sx.toFixed(5)},${sy.toFixed(5)})`;
+
+  if (active.dropping && active.lift.value >= LIFT_SNAP && Math.abs(active.pullX.value) < 0.2 && Math.abs(active.pullY.value) < 0.2) {
+    active.lift.springTo(0, PRESS);
+    active.dropping = false;
+  }
+
+  const done = !active.lift.running && !active.pullX.running && !active.pullY.running
+    && active.lift.value <= 0.001 && Math.abs(active.pullX.value) < 0.1 && Math.abs(active.pullY.value) < 0.1;
+  if (done) {
+    cleanup(active);
+    active = null;
+  }
+}
+
+let dirty = false;
+function scheduleFrame() {
+  if (dirty) return;
+  dirty = true;
+  queueMicrotask(() => {
+    dirty = false;
+    applyFrame();
+  });
 }
 
 function cleanup(a: Active) {
   a.lift.dispose();
   a.pullX.dispose();
   a.pullY.dispose();
-  // вернуть управляемые стили
   a.el.style.transform = a.lastTransform;
   a.el.style.transition = a.lastTransition;
   a.el.style.willChange = a.lastWillChange;
-}
-
-function frame() {
-  if (!active) return;
-  const lift = Math.max(0, active.lift.value);
-  apply(active.el, lift, active.pullX.value, active.pullY.value);
-  if (active.dropping && active.lift.value >= LIFT_SNAP && Math.abs(active.pullX.value) < 0.2 && Math.abs(active.pullY.value) < 0.2) {
-    active.lift.springTo(0, PRESS);
-    active.dropping = false;
-  }
-  // Если всё вернулось — убираем.
-  if (!active.lift.running && !active.pullX.running && !active.pullY.running && active.lift.value <= 0.001 && Math.abs(active.pullX.value) < 0.1 && Math.abs(active.pullY.value) < 0.1) {
-    cleanup(active);
-    active = null;
-  }
-}
-
-function makeSpring(initial: number) {
-  return new Spring1D(initial, () => frame());
 }
 
 function findPressable(target: EventTarget | null): HTMLElement | null {
@@ -101,24 +102,25 @@ function findPressable(target: EventTarget | null): HTMLElement | null {
 function onPointerDown(event: PointerEvent) {
   if (event.button !== 0 && event.pointerType === 'mouse') return;
   if (active) {
-    // предыдущий жест не завершился — отпустим.
     const prev = active;
     active = null;
     cleanup(prev);
   }
   const el = findPressable(event.target);
   if (!el) return;
-  // Не мешаем встроенным жестам полей/скролла.
   if (el.closest('input, textarea, select, [contenteditable="true"]')) return;
 
+  const rect = el.getBoundingClientRect();
   const a: Active = {
     el,
     pointerId: event.pointerId,
     originX: event.clientX,
     originY: event.clientY,
-    lift: makeSpring(0),
-    pullX: makeSpring(0),
-    pullY: makeSpring(0),
+    width: rect.width,
+    height: rect.height,
+    lift: new Spring1D(0, scheduleFrame),
+    pullX: new Spring1D(0, scheduleFrame),
+    pullY: new Spring1D(0, scheduleFrame),
     dropping: false,
     lastTransform: el.style.transform,
     lastTransition: el.style.transition,
@@ -126,17 +128,16 @@ function onPointerDown(event: PointerEvent) {
   };
   active = a;
   el.style.willChange = 'transform';
+  el.style.transition = 'none';
   a.lift.springTo(1, PRESS);
-  apply(el, 0.001, 0, 0);
+  applyFrame();
 }
 
 function onPointerMove(event: PointerEvent) {
   if (!active || event.pointerId !== active.pointerId) return;
   const dx = event.clientX - active.originX;
   const dy = event.clientY - active.originY;
-  const rect = active.el.getBoundingClientRect();
-  const limit = Math.max(8, Math.min(rect.width, rect.height) * PULL_LIMIT_RATIO);
-  // Мягкая тяга за пальцем (как ElasticPress.pull).
+  const limit = Math.max(8, Math.min(active.width, active.height) * PULL_LIMIT_RATIO);
   active.pullX.springTo(rubberBand(dx * 0.18, limit), TRACK);
   active.pullY.springTo(rubberBand(dy * 0.18, limit), TRACK);
 }
@@ -146,17 +147,14 @@ function releaseActive() {
   active.pullX.springTo(0, PRESS);
   active.pullY.springTo(0, PRESS);
   active.dropping = true;
-  // Ждём snap lift, затем отпускаем (как _settle в Prism).
-  frame();
-  // Если lift уже достаточно поднят — сразу вниз.
+  applyFrame();
   if (active && active.lift.value >= LIFT_SNAP) {
     active.lift.springTo(0, PRESS);
     active.dropping = false;
   } else if (active) {
-    // подстрахуемся: отпустим после короткой задержки, чтобы тап не «залипал»
     window.setTimeout(() => {
       if (!active) return;
-      if (active.lift.value < 0.5) return; // уже отпускается
+      if (active.lift.value < 0.5) return;
       active.dropping = false;
       active.lift.springTo(0, PRESS);
     }, 180);

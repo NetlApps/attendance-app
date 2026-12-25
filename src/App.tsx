@@ -176,14 +176,14 @@ function BottomNav({
 
   // Пружины как в prism_ui/lib/navigation_dock.dart (one-to-one).
   const TRACK = springDurationBounce(120, 0);
-  const PRESS = springDampingRatio(1, 311, 0.593);
+  const PRESS = springDampingRatio(1, 420, 0.72);
   const FOLLOW = springDampingRatio(1, 1024, 0.9);
-  const LIFT = springDurationBounce(250, 0);
-  const TRAVEL = springDurationBounce(400, 0.15);
+  const LIFT = springDurationBounce(160, 0);
+  const TRAVEL = springDurationBounce(240, 0.04);
   const JELLY_SPRING = springDampingRatio(1, 100, 0.4);
   const PRESS_RELEASE = PRESS;
   const GLOW_IN = springDurationBounce(100, 0);
-  const GLOW_OUT = springDurationBounce(500, 0);
+  const GLOW_OUT = springDurationBounce(220, 0);
 
   const LENS_GROWTH = 8;
   const LENS_MAGNIFY = 0.16;
@@ -371,11 +371,14 @@ function BottomNav({
     }
   };
 
-    const frameRef = useRef(0);
+    // Вызывается из spring onUpdate; пружины тикаются в одном общем rAF (spring.ts).
+  // Батчим в 1 проход за кадр (микротаск после tickAll), без лишнего rAF и без 6 вызовов.
+  const navDirtyRef = useRef(false);
   const scheduleApply = () => {
-    if (frameRef.current) return;
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = 0;
+    if (navDirtyRef.current) return;
+    navDirtyRef.current = true;
+    queueMicrotask(() => {
+      navDirtyRef.current = false;
       applyFrame();
     });
   };
@@ -406,8 +409,6 @@ function BottomNav({
         s.swell.dispose();
         s.glow.dispose();
       }
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
-      frameRef.current = 0;
       springsRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -466,7 +467,7 @@ function BottomNav({
     suppressClickRef.current = true;
     window.setTimeout(() => {
       suppressClickRef.current = false;
-    }, 400);
+    }, 250);
   };
 
   const setCursorClass = (dragging: boolean, pressing: boolean) => {
@@ -558,7 +559,7 @@ function BottomNav({
       const d = dragRef.current;
       if (!d || d.pointerId !== event.pointerId) return;
       startDragging(d, d.startX);
-    }, 180);
+    }, 120);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
