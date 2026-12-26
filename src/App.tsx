@@ -224,8 +224,17 @@ function BottomNav({
   const getLayout = () => {
     const nav = navRef.current;
     if (!nav) return null;
+    // Меряем базовую геометрию без drag-transform, иначе pointer mapping "плывёт".
+    const prevTransform = nav.style.transform;
+    const prevOrigin = nav.style.transformOrigin;
+    nav.style.transform = 'translateX(-50%)';
+    nav.style.transformOrigin = '50% 50%';
     const items = Array.from(nav.querySelectorAll<HTMLButtonElement>('.bottom-nav-item'));
-    if (items.length === 0) return null;
+    if (items.length === 0) {
+      nav.style.transform = prevTransform;
+      nav.style.transformOrigin = prevOrigin;
+      return null;
+    }
     const navRect = nav.getBoundingClientRect();
     const centers: number[] = [];
     const widths: number[] = [];
@@ -238,6 +247,8 @@ function BottomNav({
       heights.push(r.height);
       ys.push(r.top + r.height / 2 - navRect.top);
     }
+    nav.style.transform = prevTransform;
+    nav.style.transformOrigin = prevOrigin;
     const layout = { centers, widths, heights, ys, navW: navRect.width, navH: navRect.height, navLeft: navRect.left };
     if (layout.navW <= 0 || layout.widths.some((w) => w <= 0)) return null;
     layoutRef.current = layout;
@@ -333,12 +344,12 @@ function BottomNav({
     const w = (baseW + growth) * (1 + jelly);
     const h = (baseH + growth) * (1 - jelly * JELLY_ASPECT);
 
-    cursor.style.width = w.toFixed(2) + 'px';
-    cursor.style.height = h.toFixed(2) + 'px';
-    cursor.style.marginLeft = (-w / 2).toFixed(2) + 'px';
-    cursor.style.marginTop = (-h / 2).toFixed(2) + 'px';
-    cursor.style.transform = `translate3d(${cx.toFixed(2)}px,${cy.toFixed(2)}px,0)`;
-    cursor.style.opacity = '1';
+    const wStr = w.toFixed(2) + 'px';
+    const hStr = h.toFixed(2) + 'px';
+    if (cursor.style.width !== wStr) cursor.style.width = wStr;
+    if (cursor.style.height !== hStr) cursor.style.height = hStr;
+    cursor.style.transform = `translate3d(${cx.toFixed(2)}px,${cy.toFixed(2)}px,0) translate(-50%,-50%)`;
+    if (cursor.style.opacity !== '1') cursor.style.opacity = '1';
 
     // Содержимое внутри линзы чуть увеличивается при подъёме (как Prism lens magnify).
     const magnify = 1 + LENS_MAGNIFY * lift;
@@ -559,9 +570,10 @@ function BottomNav({
     const nav = navRef.current;
     const info = positionAtX(clientX);
     if (!info || !nav) return;
-    const navRect = nav.getBoundingClientRect();
-    const overshoot = info.x < 0 ? info.x : info.x > navRect.width ? info.x - navRect.width : 0;
-    const limit = navRect.width * PULL_LIMIT_RATIO;
+    const layout = layoutRef.current.centers.length ? layoutRef.current : getLayout();
+    const navW = layout?.navW || nav.offsetWidth;
+    const overshoot = info.x < 0 ? info.x : info.x > navW ? info.x - navW : 0;
+    const limit = navW * PULL_LIMIT_RATIO;
     const pull = rubberBand(overshoot, limit);
     springs.stretch.springTo(pull, TRACK);
     springs.lens.springTo(info.pos, FOLLOW);

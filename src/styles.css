@@ -4845,12 +4845,10 @@ button.report-cell:active {
   z-index: 1;
   width: var(--cursor-w, 64px);
   height: var(--cursor-h, 54px);
-  margin-left: calc(var(--cursor-w, 64px) / -2);
-  margin-top: calc(var(--cursor-h, 54px) / -2);
-  transform: translate3d(var(--cursor-x, 0px), var(--cursor-y, 0px), 0);
+  transform: translate3d(var(--cursor-x, 0px), var(--cursor-y, 0px), 0) translate(-50%, -50%);
   opacity: 0;
   pointer-events: none;
-  will-change: transform, width, height, margin-left, margin-top;
+  will-change: transform;
   transition: opacity 160ms ease;
 }
 
@@ -4870,13 +4868,15 @@ button.report-cell:active {
 
 .nav-cursor-glow {
   position: absolute;
-  inset: -9px;
+  inset: -14px;
   border-radius: 999px;
-  background: radial-gradient(ellipse at 50% 55%, var(--accent-glow), transparent 68%);
-  filter: blur(10px);
+  background: radial-gradient(ellipse at 50% 55%,
+    color-mix(in srgb, var(--accent) 28%, transparent) 0%,
+    transparent 72%);
   opacity: 0;
-  transform: scale(0.8);
+  transform: scale(0.85);
   will-change: opacity, transform;
+  pointer-events: none;
 }
 
 
