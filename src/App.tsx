@@ -344,11 +344,17 @@ function BottomNav({
     const w = (baseW + growth) * (1 + jelly);
     const h = (baseH + growth) * (1 - jelly * JELLY_ASPECT);
 
-    const wStr = w.toFixed(2) + 'px';
-    const hStr = h.toFixed(2) + 'px';
+    // База по ближайшей вкладке (стабильная форма), динамика — только transform scale.
+    const nearestIdx = indexAtPosition(clampIndex(pos));
+    const refW = Math.max(1, widths[nearestIdx] ?? baseW);
+    const refH = Math.max(1, heights[nearestIdx] ?? baseH);
+    const wStr = refW.toFixed(2) + 'px';
+    const hStr = refH.toFixed(2) + 'px';
     if (cursor.style.width !== wStr) cursor.style.width = wStr;
     if (cursor.style.height !== hStr) cursor.style.height = hStr;
-    cursor.style.transform = `translate3d(${cx.toFixed(2)}px,${cy.toFixed(2)}px,0) translate(-50%,-50%)`;
+    const cursorScaleX = w / refW;
+    const cursorScaleY = h / refH;
+    cursor.style.transform = `translate3d(${cx.toFixed(2)}px,${cy.toFixed(2)}px,0) translate(-50%,-50%) scale(${cursorScaleX.toFixed(5)},${cursorScaleY.toFixed(5)})`;
     if (cursor.style.opacity !== '1') cursor.style.opacity = '1';
 
     // Содержимое внутри линзы чуть увеличивается при подъёме (как Prism lens magnify).
