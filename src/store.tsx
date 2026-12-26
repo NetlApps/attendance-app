@@ -521,39 +521,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
         (student) => student.groupId === groupId && !student.archived,
       );
       const now = new Date().toISOString();
+      let addedCount = 0;
       setData((prev) => {
-        const next = [...prev.attendance];
-        for (const student of groupStudents) {
-          const index = next.findIndex(
-            (record) =>
-              record.groupId === groupId &&
-              record.studentId === student.id &&
-              record.date === date &&
-              record.pairNumber === pairNumber,
-          );
-          if (index >= 0) {
-            next[index] = {
-              ...next[index],
-              status: 'present',
-              latePairNumber: undefined,
-              comment: undefined,
-              updatedAt: now,
-            };
-          } else {
-            next.push({
-              id: uid('attendance'),
-              groupId,
-              studentId: student.id,
-              date,
-              pairNumber,
-              status: 'present',
-              updatedAt: now,
-            });
-          }
-        }
-        return { ...prev, attendance: next };
+        const existingIds = new Set(
+          prev.attendance
+            .filter(
+              (record) =>
+                record.groupId === groupId &&
+                record.date === date &&
+                record.pairNumber === pairNumber,
+            )
+            .map((record) => record.studentId),
+        );
+        const additions = groupStudents
+          .filter((student) => !existingIds.has(student.id))
+          .map((student) => ({
+            id: uid('attendance'),
+            groupId,
+            studentId: student.id,
+            date,
+            pairNumber,
+            status: 'present' as const,
+            updatedAt: now,
+          }));
+        addedCount = additions.length;
+        if (additions.length === 0) return prev;
+        return { ...prev, attendance: [...prev.attendance, ...additions] };
       });
-      return groupStudents.length;
+      return addedCount;
     },
     [data.students],
   );

@@ -776,7 +776,7 @@ export function SettingsScreen() {
         </div>
         <p>
           Загружено {progress}%{ota.size ? ` из ${formatBytes(ota.size)}` : ''}. После загрузки
-          файл будет проверен по SHA-256 и подписи.
+          файл будет проверен перед установкой.
         </p>
         <span className="update-settings-progress" aria-hidden="true">
           <span style={{ width: `${progress}%` }} />
@@ -790,7 +790,7 @@ export function SettingsScreen() {
           <Icon name="check" size={17} />
           Обновление {ota.versionName ?? ''} готово
         </div>
-        <p>Файл проверен по SHA-256 и подписи приложения. Подтвердите установку в системе.</p>
+        <p>Файл проверен. Подтвердите установку в системе.</p>
         <div className="settings-actions">
           <button
             type="button"
@@ -1385,7 +1385,7 @@ export function SettingsScreen() {
             </div>
             <p className="muted">
               OTA-обновление APK: приложение само проверяет сервер, скачивает новую версию,
-              проверяет SHA-256 и подпись, затем открывает системный установщик.
+              проверить файл и открыть системный установщик.
             </p>
             <div className="update-current">
               <div>
@@ -1446,7 +1446,7 @@ export function SettingsScreen() {
                   <Icon name="info" size={18} />
                   <span>
                     Для локальной сети подойдёт HTTP, для интернета — только HTTPS. Скачанный APK
-                    принимается, если совпали имя пакета, версия, SHA-256 и подпись установленного
+                    принимается, только если это подходящая версия этого приложения
                     приложения. Android может попросить разрешение «Установка неизвестных
                     приложений» — это системная защита.
                   </span>
@@ -1457,7 +1457,7 @@ export function SettingsScreen() {
                 <Icon name="info" size={18} />
                 <span>
                   В браузере OTA-обновление APK недоступно: новая версия открывается с сайта или
-                  устанавливается поверх старого APK. Настройка OTA появляется в установленном
+                  установить вручную. Настройка обновления появляется в установленном
                   приложении.
                 </span>
               </div>

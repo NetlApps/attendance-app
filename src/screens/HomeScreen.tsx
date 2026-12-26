@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { STATUS_META, STATUS_ORDER } from '../constants';
 import { useApp } from '../store';
 import { buildReportHtml, reportHtmlFileName } from '../reportHtml';
@@ -87,6 +87,21 @@ export function HomeScreen({
           return student ? [{ record, student }] : [];
         })
     : [];
+
+  const handleCopyAbsent = async () => {
+    if (!activeGroup || lastPair === undefined) return;
+    const header = `${activeGroup.name} ? ${formatDate(today)} ? ${capitalizeFirst(slotAt(lastPair))}`;
+    const lines = absentToday.length > 0
+      ? absentToday.map(({ record, student }) => `- ${student.fullName} (${STATUS_META[record.status].label}${record.comment ? `, ${record.comment}` : ''})`)
+      : ['- Все присутствуют'];
+    const text = [header, ...lines].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('Список скопирован. Можно вставить в чат.');
+    } catch {
+      notify('Не удалось скопировать список.', 'error');
+    }
+  };
 
   const handleShare = async (period: 'today' | 'month') => {
     if (!activeGroup) {
@@ -273,10 +288,10 @@ export function HomeScreen({
               })}
             </div>
 
-            {lastPair !== undefined && absentToday.length > 0 && (
+            {lastPair !== undefined && todayRecords.some((r)=>r.pairNumber===lastPair) && (
               <div className="today-absent">
                 <span className="today-absent-title">
-                  {capitalizeFirst(slotAt(lastPair))} отсутствуют:
+                  {absentToday.length > 0 ? `${capitalizeFirst(slotAt(lastPair))}: отсутствуют` : `${capitalizeFirst(slotAt(lastPair))}: все на месте`}
                 </span>
                 <div className="today-absent-list">
                   {absentToday.slice(0, 6).map(({ record, student }) => (
@@ -289,6 +304,10 @@ export function HomeScreen({
                     <span className="muted">ещё {absentToday.length - 6}</span>
                   )}
                 </div>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={handleCopyAbsent}>
+                  <Icon name="copy" size={16} />
+                  Скопировать список
+                </button>
               </div>
             )}
           </>

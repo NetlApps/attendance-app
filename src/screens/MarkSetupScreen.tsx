@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import { STATUS_ORDER } from '../constants';
 import type { MarkingMode } from '../types';
 import { useApp } from '../store';
@@ -48,7 +48,7 @@ export function MarkSetupScreen({
     useApp();
   const [date, setDate] = useState(initialDate ?? todayISO());
   const [markingMode, setMarkingMode] = useState<MarkingMode>(
-    data.settings.markingMode === 'list' ? 'list' : 'single',
+    data.settings.markingMode === 'single' ? 'single' : 'list',
   );
   const dateSchedule = scheduleForDate(data.settings, date);
   const slotNumbers = useMemo(() => slotNumbersForDate(dateSchedule), [dateSchedule]);
@@ -146,17 +146,12 @@ export function MarkSetupScreen({
 
   const handleAllPresent = () => {
     if (!activeGroup) return;
-    if (
-      !window.confirm(
-        existing.length > 0
-          ? 'Все студенты получат статус «Есть», текущие статусы за эту пару будут заменены. Продолжить?'
-          : 'Отметить всех студентов как «Есть»?',
-      )
-    ) {
-      return;
-    }
     const count = markAllPresent(activeGroup.id, date, pairNumber);
-    notify(`Отмечено как «Есть»: ${count}`);
+    if (count > 0) {
+      notify(`Отмечено как «Есть»: ${count}. Уже отмеченные записи не изменены.`);
+    } else {
+      notify('Все студенты уже отмечены. Существующие отметки не изменены.');
+    }
     onSummary(date, pairNumber);
   };
 
@@ -365,7 +360,7 @@ export function MarkSetupScreen({
           {existing.length > 0 && (
             <button type="button" className="btn btn-ghost btn-block" onClick={handleRestart}>
               <Icon name="restore" />
-              Начать заново
+              Сбросить отметки пары
             </button>
           )}
         </div>

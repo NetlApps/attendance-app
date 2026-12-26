@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { STATUS_META, STATUS_ORDER } from '../constants';
 import type { Status, Student } from '../types';
 import { useApp } from '../store';
@@ -36,7 +36,7 @@ export function MarkListScreen({
   onExit,
   onSummary,
 }: MarkListScreenProps) {
-  const { data, upsertAttendance, copyPairAttendance, notify } = useApp();
+  const { data, upsertAttendance, copyPairAttendance, markAllPresent, notify } = useApp();
   const group = data.groups.find((candidate) => candidate.id === groupId);
   const dateSchedule = scheduleForDate(data.settings, date);
   const students = useMemo(
@@ -107,6 +107,15 @@ export function MarkListScreen({
       notify(
         `Скопировано ${slotFrom(previousPair)}: ${copied}. Отметьте ушедших и пришедших.`,
       );
+    }
+  };
+
+  const handleAllPresent = () => {
+    const count = markAllPresent(groupId, date, pairNumber);
+    if (count > 0) {
+      notify(`Отмечено как «Есть»: ${count}. Уже отмеченные записи не изменены.`);
+    } else {
+      notify('Все студенты уже отмечены. Существующие отметки не изменены.');
     }
   };
 
@@ -207,6 +216,13 @@ export function MarkListScreen({
           ))}
         </div>
       )}
+
+      <div className="stack-actions mark-list-quick-actions">
+        <button type="button" className="btn btn-secondary btn-block" onClick={handleAllPresent}>
+          <Icon name="check" />
+          Отметить неотмеченных как «Есть»
+        </button>
+      </div>
 
       <p className="field-hint mark-list-hint">
         Плюс — «Есть», минус — «Не было», три точки — причина, опоздание и комментарий.

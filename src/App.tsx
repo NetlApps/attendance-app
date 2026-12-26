@@ -1,4 +1,4 @@
-import {
+﻿import {
   useEffect,
   useLayoutEffect,
   useRef,
@@ -164,6 +164,7 @@ function BottomNav({
     | null
   >(null);
   const longPressRef = useRef<number | null>(null);
+  const dragVisualRef = useRef({ dragging: false, pressing: false });
   const suppressClickRef = useRef(false);
   const syncedRef = useRef(false);
   const layoutRef = useRef({ centers: [] as number[], widths: [] as number[], heights: [] as number[], ys: [] as number[], navW: 0, navH: 0, navLeft: 0 });
@@ -273,7 +274,7 @@ function BottomNav({
     const nav = navRef.current;
     const layout = layoutRef.current.centers.length ? layoutRef.current : layoutOrRead();
     if (!nav || !layout || layout.centers.length === 0) return null;
-    const left = (layout as any).navLeft || nav.getBoundingClientRect().left;
+    const left = (Number.isFinite((layout as any).navLeft) && (layout as any).navW > 0) ? (layout as any).navLeft : nav.getBoundingClientRect().left;
     const centers = layout.centers;
     const rawX = clientX - left;
     const first = centers[0];
@@ -442,17 +443,21 @@ function BottomNav({
       dragRef.current = null;
       pointerRef.current = null;
       droppingRef.current = false;
+      internalNavRef.current = false;
       const springs = springsRef.current;
       if (springs) {
+        springs.lens.jumpTo(activeRef.current);
         springs.stretch.springTo(0, PRESS_RELEASE);
         springs.lift.springTo(0, LIFT);
         springs.swell.springTo(0, PRESS_RELEASE);
         springs.glow.springTo(0, GLOW_OUT);
+        springs.jelly.jumpTo(0);
       }
       const nav = navRef.current;
       const cursor = cursorRef.current;
       if (nav) { nav.classList.remove('is-dragging', 'is-pressing'); }
       if (cursor) { cursor.classList.remove('is-dragging', 'is-pressed', 'is-snapping'); }
+      setLit(activeRef.current);
     };
     const onVis = () => { if (document.visibilityState !== 'visible') cancelNavPress(); };
     window.addEventListener('blur', cancelNavPress);
@@ -544,6 +549,10 @@ function BottomNav({
   };
 
   const setCursorClass = (dragging: boolean, pressing: boolean) => {
+    const prev = dragVisualRef.current;
+    if (prev.dragging === dragging && prev.pressing === pressing) return;
+    prev.dragging = dragging;
+    prev.pressing = pressing;
     const nav = navRef.current;
     const cursor = cursorRef.current;
     if (nav) {
@@ -552,8 +561,7 @@ function BottomNav({
     }
     if (cursor) {
       cursor.classList.toggle('is-dragging', dragging);
-      cursor.classList.toggle('is-pressed', pressing);
-      cursor.classList.toggle('is-snapping', !dragging && !pressing);
+      cursor.classList.toggle('is-snapping', !dragging);
     }
   };
 
@@ -581,8 +589,10 @@ function BottomNav({
     const overshoot = info.x < 0 ? info.x : info.x > navW ? info.x - navW : 0;
     const limit = navW * PULL_LIMIT_RATIO;
     const pull = rubberBand(overshoot, limit);
-    springs.stretch.springTo(pull, TRACK);
-    springs.lens.springTo(info.pos, FOLLOW);
+    // During drag: follow finger 1:1 (no spring lag). Spring is used only on release/settle.
+    springs.stretch.jumpTo(pull);
+    springs.lens.jumpTo(info.pos);
+    springs.jelly.jumpTo(0);
     const nearest = clampIndex(info.nearest);
     const drag = dragRef.current;
     if (drag && nearest !== drag.lastIndex) {
@@ -590,7 +600,6 @@ function BottomNav({
       hapticTick();
     }
 
-    setLit(nearest);
     setCursorClass(true, true);
   };
 
@@ -611,6 +620,7 @@ function BottomNav({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>, index: number) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (pointerRef.current !== null) return;
     clearLongPress();
     suppressClickRef.current = false;
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
@@ -693,7 +703,8 @@ function BottomNav({
     const layout = layoutOrRead();
     let target = rawNearest;
     if (layout && d.moved && Math.abs(event.clientX - d.startX) >= 14 && rawNearest === d.startIndex) {
-      target = clampIndex(d.startIndex + ((event.clientX - d.startX) < 0 ? 1 : -1));
+      // Small horizontal fling: move in the direction of the finger movement.
+      target = clampIndex(d.startIndex + ((event.clientX - d.startX) > 0 ? 1 : -1));
     } else if (layout) {
       // fling projection
       const centers = layout.centers;
@@ -723,10 +734,13 @@ function BottomNav({
     if (tab) onSelect(tab.route);
   };
 
-  const handlePointerCancel = () => {
+  const handlePointerCancel = (event?: ReactPointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (event && d && d.pointerId !== event.pointerId) return;
     clearLongPress();
     dragRef.current = null;
     pointerRef.current = null;
+    suppressClickRef.current = false;
     const springs = ensureSprings();
     springs.stretch.springTo(0, PRESS_RELEASE);
     springs.lens.springTo(activeRef.current, TRAVEL);
@@ -784,6 +798,7 @@ function BottomNav({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerCancel}
+            onLostPointerCapture={handlePointerCancel}
             aria-current={active ? 'page' : undefined}
           >
             <Icon name={tab.icon} size={24} />

@@ -101,7 +101,8 @@ export function MarkScreen({
   const [lateComment, setLateComment] = useState('');
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
   }, [index]);
 
   useEffect(() => {
@@ -294,7 +295,7 @@ export function MarkScreen({
           {index > 0 ? 'Предыдущий' : 'К настройке'}
         </button>
         <button type="button" className="btn btn-ghost" onClick={advance}>
-          Пропустить
+          Пропустить студента
           <Icon name="chevron-right" size={18} />
         </button>
       </div>
