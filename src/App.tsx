@@ -166,7 +166,7 @@ function BottomNav({
   const longPressRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   const syncedRef = useRef(false);
-  const layoutRef = useRef({ centers: [] as number[], widths: [] as number[], heights: [] as number[], ys: [] as number[] });
+  const layoutRef = useRef({ centers: [] as number[], widths: [] as number[], heights: [] as number[], ys: [] as number[], navW: 0, navH: 0, navLeft: 0 });
 
   const activeIndex = Math.max(0, tabs.findIndex((tab) => tab.route.name === activeName));
   const [litIndex, setLitIndex] = useState(activeIndex);
@@ -212,11 +212,13 @@ function BottomNav({
   const droppingRef = useRef(false);
   const pointerRef = useRef<number | null>(null);
   const internalNavRef = useRef(false);
+  const mountedRef = useRef(true);
+  const suppressClickTimerRef = useRef<number | null>(null);
 
   const setLit = (index: number) => {
     if (litRef.current === index) return;
     litRef.current = index;
-    setLitIndex(index);
+    if (mountedRef.current) setLitIndex(index);
   };
 
   const getLayout = () => {
@@ -236,7 +238,8 @@ function BottomNav({
       heights.push(r.height);
       ys.push(r.top + r.height / 2 - navRect.top);
     }
-    const layout = { centers, widths, heights, ys };
+    const layout = { centers, widths, heights, ys, navW: navRect.width, navH: navRect.height, navLeft: navRect.left };
+    if (layout.navW <= 0 || layout.widths.some((w) => w <= 0)) return null;
     layoutRef.current = layout;
     return layout;
   };
@@ -257,11 +260,11 @@ function BottomNav({
 
   const positionAtX = (clientX: number) => {
     const nav = navRef.current;
-    const layout = layoutOrRead();
+    const layout = layoutRef.current.centers.length ? layoutRef.current : layoutOrRead();
     if (!nav || !layout || layout.centers.length === 0) return null;
-    const navRect = nav.getBoundingClientRect();
+    const left = (layout as any).navLeft || nav.getBoundingClientRect().left;
     const centers = layout.centers;
-    const rawX = clientX - navRect.left;
+    const rawX = clientX - left;
     const first = centers[0];
     const last = centers[centers.length - 1];
     const x = Math.min(last, Math.max(first, rawX));
@@ -285,8 +288,9 @@ function BottomNav({
   };
 
   const rubberBand = (overshoot: number, limit: number) => {
-    const pull = 1 - 1 / ((Math.abs(overshoot) * 0.55) / limit + 1);
-    return limit * pull * Math.sign(overshoot);
+    const safeLimit = Math.max(1, Math.abs(limit));
+    const pull = 1 - 1 / ((Math.abs(overshoot) * 0.55) / safeLimit + 1);
+    return safeLimit * pull * Math.sign(overshoot);
   };
 
   const saturate = (value: number) => 1 - 2 / (Math.exp(2 * value) + 1);
@@ -298,7 +302,14 @@ function BottomNav({
     const glow = glowRef.current;
     const springs = springsRef.current;
     const layout = layoutRef.current;
-    if (!nav || !cursor || !lens || !springs || layout.centers.length === 0) return;
+    if (!nav || !cursor || !lens || !springs || layout.centers.length === 0) {
+      if (cursor) cursor.style.opacity = '0';
+      return;
+    }
+    if (layout.navW <= 0 || layout.widths.some((w) => w <= 0)) {
+      cursor.style.opacity = '0';
+      return;
+    }
 
     const pos = springs.lens.value;
     const lift = Math.max(0, Math.min(1, springs.lift.value));
@@ -340,10 +351,11 @@ function BottomNav({
     }
 
     // Сжатие/растяжение всего дока при нажатии (ElasticPress из Prism).
-    const navRect = nav.getBoundingClientRect();
-    const side = Math.max(navRect.width, navRect.height);
+    const navW = layout.navW || nav.offsetWidth;
+    const navH = layout.navH || nav.offsetHeight;
+    const side = Math.max(navW, navH);
     const swellScale = 1 + swell * Math.min(PRESS_GROWTH * 2, MAX_PRESS_GROWTH / Math.max(1, side));
-    const scaleX = swellScale * (1 + Math.abs(stretch) / Math.max(1, navRect.width) * PULL_STRETCH);
+    const scaleX = swellScale * (1 + Math.abs(stretch) / Math.max(1, navW) * PULL_STRETCH);
     const scaleY = swellScale; // горизонтальный pull
     const pullX = stretch;
     nav.style.transform = `translateX(-50%) translate(${pullX.toFixed(2)}px,0px) scale(${scaleX.toFixed(5)},${scaleY.toFixed(5)})`;
@@ -355,7 +367,8 @@ function BottomNav({
 
     // Jelly: цель зависит от скорости/торможения линзы (как _wobble() в Prism).
     const velocity = springs.lens.velocity; // index units / sec
-    const braking = Math.max(0, -springs.lens.acceleration() * Math.sign(velocity || 1) * Math.sign(velocity));
+    const accel = springs.lens.acceleration();
+    const braking = Math.max(0, -accel * Math.sign(velocity));
     const jellyTarget = JELLY_STRETCH * saturate(Math.abs(velocity) / JELLY_SPEED) - JELLY_SQUASH * saturate(braking / JELLY_BRAKE);
     const currentJellyTarget = springs.jelly.target;
     if (Math.abs(jellyTarget - currentJellyTarget) > 0.0005 || (Math.abs(jellyTarget) < 0.001 && Math.abs(springs.jelly.value) > 0.001)) {
@@ -380,6 +393,7 @@ function BottomNav({
     navDirtyRef.current = true;
     queueMicrotask(() => {
       navDirtyRef.current = false;
+      if (!mountedRef.current) return;
       applyFrame();
     });
   };
@@ -399,8 +413,42 @@ function BottomNav({
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     ensureSprings();
+    const cancelNavPress = () => {
+      clearLongPress();
+      suppressClickRef.current = false;
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
+      dragRef.current = null;
+      pointerRef.current = null;
+      droppingRef.current = false;
+      const springs = springsRef.current;
+      if (springs) {
+        springs.stretch.springTo(0, PRESS_RELEASE);
+        springs.lift.springTo(0, LIFT);
+        springs.swell.springTo(0, PRESS_RELEASE);
+        springs.glow.springTo(0, GLOW_OUT);
+      }
+      const nav = navRef.current;
+      const cursor = cursorRef.current;
+      if (nav) { nav.classList.remove('is-dragging', 'is-pressing'); }
+      if (cursor) { cursor.classList.remove('is-dragging', 'is-pressed', 'is-snapping'); }
+    };
+    const onVis = () => { if (document.visibilityState !== 'visible') cancelNavPress(); };
+    window.addEventListener('blur', cancelNavPress);
+    document.addEventListener('visibilitychange', onVis);
     return () => {
+      mountedRef.current = false;
+      window.removeEventListener('blur', cancelNavPress);
+      document.removeEventListener('visibilitychange', onVis);
+      clearLongPress();
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
       const s = springsRef.current;
       if (s) {
         s.lens.dispose();
@@ -471,8 +519,10 @@ function BottomNav({
 
   const suppressNextClick = () => {
     suppressClickRef.current = true;
-    window.setTimeout(() => {
+    if (suppressClickTimerRef.current !== null) window.clearTimeout(suppressClickTimerRef.current);
+    suppressClickTimerRef.current = window.setTimeout(() => {
       suppressClickRef.current = false;
+      suppressClickTimerRef.current = null;
     }, 250);
   };
 
@@ -700,9 +750,14 @@ function BottomNav({
             className={`bottom-nav-item${active ? ' is-active' : ''}${lit ? ' is-lit' : ''}`}
             onClick={(event) => {
               if (suppressClickRef.current) {
-                event.preventDefault();
-                event.stopPropagation();
-                return;
+                // keyboard/AT click обычно имеет detail === 0 — не подавляем его.
+                if (event.detail !== 0) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  suppressClickRef.current = false;
+                  return;
+                }
+                suppressClickRef.current = false;
               }
               moveLensTo(index);
               onSelect(tab.route);
@@ -722,6 +777,7 @@ function BottomNav({
         <span ref={lensRef} className="nav-cursor-lens">
           <span ref={glowRef} className="nav-cursor-glow" />
           <span className="nav-cursor-shine" />
+          <span className="nav-cursor-specular" />
         </span>
       </div>
     </nav>

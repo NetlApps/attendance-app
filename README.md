@@ -140,9 +140,9 @@ powershell -ExecutionPolicy Bypass -File .\android\build-apk.ps1
 
 ```json
 {
-  "versionName": "1.4.28",
+  "versionName": "1.4.29",
   "versionCode": 29,
-  "apkUrl": "Attendance-1.4.28.apk",
+  "apkUrl": "Attendance-1.4.29.apk",
   "sha256": "…",
   "size": 276000,
   "notes": "Что изменилось",

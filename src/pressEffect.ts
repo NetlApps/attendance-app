@@ -55,6 +55,11 @@ function rubberBand(overshoot: number, limit: number) {
 
 function applyFrame() {
   if (!active) return;
+  if (!active.el.isConnected) {
+    cleanup(active);
+    active = null;
+    return;
+  }
   const lift = Math.max(0, active.lift.value);
   const pullX = active.pullX.value;
   const pullY = active.pullY.value;
@@ -110,6 +115,10 @@ function findPressable(target: EventTarget | null): HTMLElement | null {
   return el instanceof HTMLElement ? el : null;
 }
 
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function onPointerDown(event: PointerEvent) {
   if (event.button !== 0 && event.pointerType === 'mouse') return;
   if (active) {
@@ -120,6 +129,7 @@ function onPointerDown(event: PointerEvent) {
   const el = findPressable(event.target);
   if (!el) return;
   if (el.closest('input, textarea, select, [contenteditable="true"]')) return;
+  if (prefersReducedMotion()) return;
 
   const rect = el.getBoundingClientRect();
   const a: Active = {
@@ -155,13 +165,18 @@ function onPointerMove(event: PointerEvent) {
   active.pullY.springTo(rubberBand(dy * 0.18, limit), TRACK);
 }
 
-function releaseActive() {
+function releaseActive(force = false) {
   if (!active) return;
   clearDropTimer(active);
   const token = active.token;
   active.pullX.springTo(0, PRESS);
   active.pullY.springTo(0, PRESS);
-  active.dropping = true;
+  active.dropping = !force;
+  if (force) {
+    active.lift.springTo(0, PRESS);
+    applyFrame();
+    return;
+  }
   applyFrame();
   if (active && active.lift.value >= LIFT_SNAP) {
     active.lift.springTo(0, PRESS);
@@ -183,11 +198,11 @@ function onPointerUp(event: PointerEvent) {
 
 function onPointerCancel(event: PointerEvent) {
   if (!active || event.pointerId !== active.pointerId) return;
-  releaseActive();
+  releaseActive(true);
 }
 
 function releaseIfAny() {
-  if (active) releaseActive();
+  if (active) releaseActive(true);
 }
 
 export function installPressEffect() {

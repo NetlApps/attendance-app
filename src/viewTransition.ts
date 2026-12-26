@@ -6,8 +6,7 @@ export interface ViewTransitionOrigin {
 }
 
 /**
- * forward / back �������� �������� UniStore, theme - ������� ᬥ��
- * 梥⮢ ��ଫ����.
+ * forward / back — навигация между экранами, theme — круговое раскрытие смены темы.
  */
 export type ViewTransitionDirection = 'forward' | 'back' | 'theme';
 
@@ -35,22 +34,19 @@ function fallbackOrigin(): ViewTransitionOrigin {
 let vtToken = 0;
 
 /**
- * ���室� ��� � UniStore:
- * - �����: fade 220 �� + scale 0.821 �� 340 ��, ���� ��࠭
- *   fade 140 �� + scale 10.97 �� 220 ��;
- * - �����: fade 200 �� + scale 0.861 �� 320 ��, ���� ��࠭
- *   fade 150 �� + scale 10.92 �� 240 ��;
- * - ⥬�: ������� ��४��⨥ 梥⮢ �� 460 ��.
+ * Переход экрана.
+ * - обычная навигация: быстрый fade/slide;
+ * - тема: круговое раскрытие от точки нажатия.
  *
- * ��窠 ��� - 業�� ����⮣� ������� (��� PointOriginState � UniStore).
- * �᫨ View Transitions ������㯭� ��� ����祭� 㬥��襭�� ��������,
- * ���������� �ਬ������ �ࠧ�.
+ * Если View Transitions недоступны или включено reduced-motion, обновление применяется сразу.
  */
 export function runViewTransition(
   update: () => void,
   { origin, direction = 'forward' }: ViewTransitionOptions = {},
 ): void {
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduceMotion =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const startViewTransition = (
     document as Document & {
       startViewTransition?: StartViewTransition;
@@ -76,11 +72,15 @@ export function runViewTransition(
   root.dataset.vtDirection = direction;
   root.dataset.vtToken = String(token);
 
+  let applied = false;
+  const run = () => {
+    if (applied) return;
+    applied = true;
+    flushSync(update);
+  };
   try {
-    const transition = startViewTransition.call(document, () => {
-      flushSync(update);
-    });
-    transition.finished.finally(() => {
+    const transition = startViewTransition.call(document, run);
+    void transition.finished.catch(() => {}).finally(() => {
       if (root.dataset.vtToken !== String(token)) return;
       root.style.removeProperty('--vt-x');
       root.style.removeProperty('--vt-y');
@@ -96,6 +96,6 @@ export function runViewTransition(
       delete root.dataset.vtDirection;
       delete root.dataset.vtToken;
     }
-    update();
+    if (!applied) update();
   }
 }
