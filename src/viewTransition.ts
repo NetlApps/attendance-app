@@ -6,8 +6,8 @@ export interface ViewTransitionOrigin {
 }
 
 /**
- * forward / back повторяют навигацию UniStore, theme — плавную смену
- * цветов оформления.
+ * forward / back �������� �������� UniStore, theme - ������� ᬥ��
+ * 梥⮢ ��ଫ����.
  */
 export type ViewTransitionDirection = 'forward' | 'back' | 'theme';
 
@@ -32,17 +32,19 @@ function fallbackOrigin(): ViewTransitionOrigin {
   return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 }
 
+let vtToken = 0;
+
 /**
- * Переходы как в UniStore:
- * — вперёд: fade 220 мс + scale 0.82→1 за 340 мс, старый экран
- *   fade 140 мс + scale 1→0.97 за 220 мс;
- * — назад: fade 200 мс + scale 0.86→1 за 320 мс, старый экран
- *   fade 150 мс + scale 1→0.92 за 240 мс;
- * — тема: плавное перекрытие цветов за 460 мс.
+ * ���室� ��� � UniStore:
+ * - �����: fade 220 �� + scale 0.821 �� 340 ��, ���� ��࠭
+ *   fade 140 �� + scale 10.97 �� 220 ��;
+ * - �����: fade 200 �� + scale 0.861 �� 320 ��, ���� ��࠭
+ *   fade 150 �� + scale 10.92 �� 240 ��;
+ * - ⥬�: ������� ��४��⨥ 梥⮢ �� 460 ��.
  *
- * Точка роста — центр нажатого элемента (как PointOriginState в UniStore).
- * Если View Transitions недоступны или включено уменьшение движения,
- * обновление применяется сразу.
+ * ��窠 ��� - 業�� ����⮣� ������� (��� PointOriginState � UniStore).
+ * �᫨ View Transitions ������㯭� ��� ����祭� 㬥��襭�� ��������,
+ * ���������� �ਬ������ �ࠧ�.
  */
 export function runViewTransition(
   update: () => void,
@@ -66,19 +68,34 @@ export function runViewTransition(
   const maxX = Math.max(point.x, window.innerWidth - point.x);
   const maxY = Math.max(point.y, window.innerHeight - point.y);
   const endRadius = Math.hypot(maxX, maxY);
+  const token = ++vtToken;
 
   root.style.setProperty('--vt-x', `${point.x}px`);
   root.style.setProperty('--vt-y', `${point.y}px`);
   root.style.setProperty('--vt-r-end', `${Math.ceil(endRadius)}px`);
   root.dataset.vtDirection = direction;
+  root.dataset.vtToken = String(token);
 
-  const transition = startViewTransition.call(document, () => {
-    flushSync(update);
-  });
-  transition.finished.finally(() => {
-    root.style.removeProperty('--vt-x');
-    root.style.removeProperty('--vt-y');
-    root.style.removeProperty('--vt-r-end');
-    delete root.dataset.vtDirection;
-  });
+  try {
+    const transition = startViewTransition.call(document, () => {
+      flushSync(update);
+    });
+    transition.finished.finally(() => {
+      if (root.dataset.vtToken !== String(token)) return;
+      root.style.removeProperty('--vt-x');
+      root.style.removeProperty('--vt-y');
+      root.style.removeProperty('--vt-r-end');
+      delete root.dataset.vtDirection;
+      delete root.dataset.vtToken;
+    });
+  } catch {
+    if (root.dataset.vtToken === String(token)) {
+      root.style.removeProperty('--vt-x');
+      root.style.removeProperty('--vt-y');
+      root.style.removeProperty('--vt-r-end');
+      delete root.dataset.vtDirection;
+      delete root.dataset.vtToken;
+    }
+    update();
+  }
 }

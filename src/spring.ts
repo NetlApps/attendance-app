@@ -116,7 +116,12 @@ export class Spring1D {
     this._desc = desc;
     this._solution = makeSolution(desc, this._value - target, vel, target);
     // Перенацеливание на лету: продолжаем от последнего кадра (без потери кадра).
-    this._startTime = this._lastNow || -999;
+    // Если пружина долго стояла, не используем устаревший _lastNow.
+    if (!this._lastNow || !activeSprings.has(this)) {
+      this._startTime = -999;
+    } else {
+      this._startTime = this._lastNow;
+    }
     activeSprings.add(this);
     schedule();
   }
@@ -126,12 +131,16 @@ export class Spring1D {
     this._target = value;
     this._velocity = 0;
     this._solution = null;
+    this._startTime = 0;
+    this._lastNow = 0;
     activeSprings.delete(this);
     this._onUpdate?.(value);
   }
 
   dispose() {
     activeSprings.delete(this);
+    this._solution = null;
+    this._lastNow = 0;
   }
 
   /** @internal */

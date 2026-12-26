@@ -4781,6 +4781,11 @@ button.report-cell:active {
   isolation: isolate;
 }
 
+.bottom-nav.is-dragging {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 .bottom-nav-item {
   position: relative;
   z-index: 2;
@@ -4874,11 +4879,6 @@ button.report-cell:active {
   will-change: opacity, transform;
 }
 
-.nav-cursor.is-pressed .nav-cursor-glow,
-.nav-cursor.is-dragging .nav-cursor-glow {
-  opacity: 0.9;
-  transform: scale(1);
-}
 
 .nav-cursor-shine {
   position: absolute;

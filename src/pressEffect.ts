@@ -40,9 +40,13 @@ type Active = {
   lastTransform: string;
   lastTransition: string;
   lastWillChange: string;
+  dropTimer: number | null;
+  token: number;
 };
 
 let active: Active | null = null;
+let activeToken = 0;
+let dirty = false;
 
 function rubberBand(overshoot: number, limit: number) {
   const pull = 1 - 1 / ((Math.abs(overshoot) * 0.55) / limit + 1);
@@ -74,7 +78,6 @@ function applyFrame() {
   }
 }
 
-let dirty = false;
 function scheduleFrame() {
   if (dirty) return;
   dirty = true;
@@ -84,7 +87,15 @@ function scheduleFrame() {
   });
 }
 
+function clearDropTimer(a: Active) {
+  if (a.dropTimer !== null) {
+    window.clearTimeout(a.dropTimer);
+    a.dropTimer = null;
+  }
+}
+
 function cleanup(a: Active) {
+  clearDropTimer(a);
   a.lift.dispose();
   a.pullX.dispose();
   a.pullY.dispose();
@@ -125,6 +136,8 @@ function onPointerDown(event: PointerEvent) {
     lastTransform: el.style.transform,
     lastTransition: el.style.transition,
     lastWillChange: el.style.willChange,
+    dropTimer: null,
+    token: ++activeToken,
   };
   active = a;
   el.style.willChange = 'transform';
@@ -144,6 +157,8 @@ function onPointerMove(event: PointerEvent) {
 
 function releaseActive() {
   if (!active) return;
+  clearDropTimer(active);
+  const token = active.token;
   active.pullX.springTo(0, PRESS);
   active.pullY.springTo(0, PRESS);
   active.dropping = true;
@@ -152,12 +167,12 @@ function releaseActive() {
     active.lift.springTo(0, PRESS);
     active.dropping = false;
   } else if (active) {
-    window.setTimeout(() => {
-      if (!active) return;
-      if (active.lift.value < 0.5) return;
+    active.dropTimer = window.setTimeout(() => {
+      if (!active || active.token !== token) return;
+      if (!active.dropping) return;
       active.dropping = false;
       active.lift.springTo(0, PRESS);
-    }, 180);
+    }, 120);
   }
 }
 
@@ -171,6 +186,10 @@ function onPointerCancel(event: PointerEvent) {
   releaseActive();
 }
 
+function releaseIfAny() {
+  if (active) releaseActive();
+}
+
 export function installPressEffect() {
   if (typeof window === 'undefined') return () => {};
   const opts: AddEventListenerOptions = { capture: true, passive: true };
@@ -178,11 +197,15 @@ export function installPressEffect() {
   window.addEventListener('pointermove', onPointerMove, opts);
   window.addEventListener('pointerup', onPointerUp, opts);
   window.addEventListener('pointercancel', onPointerCancel, opts);
+  window.addEventListener('blur', releaseIfAny);
+  document.addEventListener('visibilitychange', releaseIfAny);
   return () => {
     window.removeEventListener('pointerdown', onPointerDown, opts);
     window.removeEventListener('pointermove', onPointerMove, opts);
     window.removeEventListener('pointerup', onPointerUp, opts);
     window.removeEventListener('pointercancel', onPointerCancel, opts);
+    window.removeEventListener('blur', releaseIfAny);
+    document.removeEventListener('visibilitychange', releaseIfAny);
     if (active) { cleanup(active); active = null; }
   };
 }

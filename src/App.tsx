@@ -211,6 +211,7 @@ function BottomNav({
   } | null>(null);
   const droppingRef = useRef(false);
   const pointerRef = useRef<number | null>(null);
+  const internalNavRef = useRef(false);
 
   const setLit = (index: number) => {
     if (litRef.current === index) return;
@@ -416,6 +417,8 @@ function BottomNav({
 
   useLayoutEffect(() => {
     const springs = ensureSprings();
+    const internal = internalNavRef.current;
+    internalNavRef.current = false;
     const sync = (animate: boolean) => {
       const layout = getLayout();
       if (!layout) return;
@@ -427,9 +430,12 @@ function BottomNav({
         springs.jelly.jumpTo(0);
         springs.stretch.jumpTo(0);
       }
-      springs.lift.springTo(0, LIFT);
-      springs.swell.springTo(0, PRESS_RELEASE);
-      droppingRef.current = false;
+      // Не обрываем собственное отпускание после тапа/drag: оно само дойдёт до цели.
+      if (!(internal && pointerRef.current === null)) {
+        springs.lift.springTo(0, LIFT);
+        springs.swell.springTo(0, PRESS_RELEASE);
+        droppingRef.current = false;
+      }
       setLit(idx);
       applyFrame();
     };
@@ -600,10 +606,12 @@ function BottomNav({
       springs.lens.springTo(d.startIndex, TRAVEL);
       springs.swell.springTo(0, PRESS_RELEASE);
       springs.glow.springTo(0, GLOW_OUT);
-      droppingRef.current = true;
+      springs.lift.springTo(0, LIFT);
+      droppingRef.current = false;
       pointerRef.current = null;
       setCursorClass(false, false);
       const tab = tabs[d.startIndex];
+      internalNavRef.current = true;
       if (tab) onSelect(tab.route);
       if (d.startIndex !== activeIndex) hapticTick();
       return;
@@ -635,13 +643,15 @@ function BottomNav({
     springs.lens.springTo(target, TRAVEL);
     springs.swell.springTo(0, PRESS_RELEASE);
     springs.glow.springTo(0, GLOW_OUT);
-    droppingRef.current = true;
+    springs.lift.springTo(0, LIFT);
+    droppingRef.current = false;
     pointerRef.current = null;
     setCursorClass(false, false);
     // Подсветка переключится естественно, когда линза «докрутится» (через applyFrame),
     // чтобы не было рывка при резком перетягивании.
     if (target !== d.startIndex) hapticTick();
     const tab = tabs[target];
+    internalNavRef.current = true;
     if (tab) onSelect(tab.route);
   };
 
@@ -654,7 +664,8 @@ function BottomNav({
     springs.lens.springTo(activeRef.current, TRAVEL);
     springs.swell.springTo(0, PRESS_RELEASE);
     springs.glow.springTo(0, GLOW_OUT);
-    droppingRef.current = true;
+    springs.lift.springTo(0, LIFT);
+    droppingRef.current = false;
     setCursorClass(false, false);
     setLit(activeRef.current);
   };
@@ -904,6 +915,8 @@ function AppContent() {
     const origin = transitionOrigin.current.hasPointer
       ? { x: transitionOrigin.current.x, y: transitionOrigin.current.y }
       : undefined;
+    // Одноразовая точка: иначе старый pointer-координаты "залипают" на клавиатурных/программных переходах.
+    transitionOrigin.current.hasPointer = false;
     runViewTransition(update, { origin, direction });
   };
 
@@ -971,6 +984,7 @@ function AppContent() {
   };
 
   const resetTo = (next: Route) => {
+    if (next.name === route.name && stack.length === 0) return;
     runTransition(() => {
       if (next.name !== route.name) pushHistory();
       setStack([]);
