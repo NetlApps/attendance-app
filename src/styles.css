@@ -4781,8 +4781,7 @@ button.report-cell:active {
   isolation: isolate;
 }
 
-.bottom-nav.is-dragging,
-.bottom-nav.is-pressing {
+.bottom-nav.is-dragging {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
